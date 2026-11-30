@@ -19,7 +19,6 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { Resvg } from '@resvg/resvg-js'
 import pixelmatch from 'pixelmatch'
 import sharp from 'sharp'
 
@@ -89,13 +88,27 @@ async function toRGBA(png: Buffer) {
   return data
 }
 
-const toPNG = (svg: string) =>
-  new Resvg(svg, {
-    fitTo: { mode: 'original' },
-    font: { loadSystemFonts: false },
-  })
-    .render()
-    .asPng()
+/**
+ * Rasterizes an SVG with Sharp (librsvg), like the tests, at its size. Images
+ * that librsvg can't decode, e.g. WebP, are transcoded to PNG first, and so
+ * are PNGs with palettes, whose transparency librsvg doesn't draw like
+ * browsers.
+ */
+async function toPNG(svg: string) {
+  const dataUris = new Set(
+    svg.match(/data:image\/(webp|gif|avif|tiff|heif|png);base64,[^"')]+/g)
+  )
+  for (const dataUri of dataUris) {
+    const data = Buffer.from(dataUri.slice(dataUri.indexOf(',') + 1), 'base64')
+    // The color type of a PNG is in its header, 3 for palettes.
+    if (dataUri.startsWith('data:image/png') && data[25] !== 3) continue
+    const png = await sharp(data).ensureAlpha().png().toBuffer()
+    svg = svg
+      .split(dataUri)
+      .join(`data:image/png;base64,${png.toString('base64')}`)
+  }
+  return sharp(Buffer.from(svg), { density: 72 }).png().toBuffer()
+}
 
 /** Renders a simple element with Satori, for labels and errors. */
 async function renderPanel(
@@ -177,9 +190,10 @@ async function run(name: string) {
       width,
       height,
       fonts,
+      graphemeImages: snapshot.emoji,
       onStyleError: (styleError) => styleErrors.push(styleError.message),
     })
-    satoriPNG = toPNG(satoriSVG)
+    satoriPNG = await toPNG(satoriSVG)
     const times: number[] = []
     for (let i = 0; i < 3; i++) {
       const start = performance.now()
@@ -187,6 +201,7 @@ async function run(name: string) {
         width,
         height,
         fonts,
+        graphemeImages: snapshot.emoji,
         onStyleError: () => undefined,
       })
       times.push(performance.now() - start)

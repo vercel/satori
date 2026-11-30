@@ -145,4 +145,25 @@ describe('text-wrap', () => {
     expect(balanced).toEqual(await measure())
     expect(balanced.width).toBe(120)
   })
+
+  it('should not end with a single word with text-wrap: pretty', async () => {
+    const render = (text: string, textWrap: string) =>
+      satori(
+        <div style={{ display: 'flex', width: 130, fontSize: 16 }}>
+          <div style={{ textWrap } as any}>{text}</div>
+        </div>,
+        { width: 200, height: 100, fonts }
+      )
+    const text = 'aaaa bbbb cccc dddd eeee ffff gggg'
+    const lines = (svg: string) => new Set(svg.match(/ y="[\d.]+"/g)).size
+    const wrapped = await render(text, 'wrap')
+    const pretty = await render(text, 'pretty')
+    expect(pretty).not.toBe(wrapped)
+    expect(lines(pretty)).toBe(lines(wrapped))
+    expect(await toImage(pretty, 200)).toMatchImageSnapshot()
+    // Text without a single word on the last line doesn't change.
+    expect(await render('aaaa bbbb', 'pretty')).toBe(
+      await render('aaaa bbbb', 'wrap')
+    )
+  })
 })

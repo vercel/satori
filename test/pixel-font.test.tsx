@@ -28,7 +28,9 @@ describe('Pixel Font Alignment', () => {
           style={{
             display: 'flex',
             flexDirection: 'column',
-            alignItems: 'center',
+            // Lines are centered at pixels in their boxes, which aren't at
+            // half pixels like centered boxes can be in browsers.
+            alignItems: 'stretch',
             width: '160px',
             padding: '16px',
             textAlign: 'center',

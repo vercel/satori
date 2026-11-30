@@ -704,7 +704,7 @@ const svg = await satori(
 
 ### Pixel Grid Rounding
 
-Set `pointScaleFactor` to control how layout values are rounded to the pixel grid: they are rounded to multiples of `1 / pointScaleFactor` px, or not rounded with `0`. It defaults to `1`, and higher values improve rendering precision on high-DPI displays. The width of text is rounded up the same way, so that it fits.
+Like browsers, Satori lays out elements at 1/64 px, and draws the edges of boxes and the baselines of text at device pixels so that they're sharp, while text keeps its horizontal position. Set `pointScaleFactor` to the device pixel ratio of the image: the device pixels are multiples of `1 / pointScaleFactor` px. It defaults to `1`, use `2` for an image that is shown at twice its size on high-DPI displays, and `0` to neither round the layout nor snap what is drawn.
 
 ```jsx
 const svg = await satori(

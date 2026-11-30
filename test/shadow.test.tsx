@@ -292,4 +292,22 @@ describe('Shadow', () => {
       expect(await toImage(svg, 100)).toMatchImageSnapshot()
     })
   })
+
+  it('should parse colors and inset before the lengths', async () => {
+    const render = (boxShadow?: string) =>
+      satori(
+        <div style={{ display: 'flex', padding: 20 }}>
+          <div
+            style={{ width: 50, height: 50, background: 'white', boxShadow }}
+          />
+        </div>,
+        { width: 100, height: 100, fonts }
+      )
+    expect(
+      await render('rgba(0, 0, 0, 0.5) 0px 1.8px 3.6px, red 0px -1px inset')
+    ).toBe(
+      await render('0px 1.8px 3.6px rgba(0, 0, 0, 0.5), inset 0px -1px red')
+    )
+    expect(await render('none')).toBe(await render())
+  })
 })

@@ -12,6 +12,11 @@ import {
   isUndefined,
   lengthToNumber,
   roundUpToLayout,
+  pickBalancedLimit,
+  MAX_BALANCED_LINES,
+  snapToDevicePixels,
+  roundToLayout,
+  toLayoutScale,
 } from '../utils.js'
 import { LayoutNode } from '../layout-engine/index.js'
 import buildText, {
@@ -86,6 +91,7 @@ export default async function* buildTextNodes(
     pointScaleFactor,
     paintBounds,
   } = context
+  const layoutScale = toLayoutScale(pointScaleFactor)
 
   const {
     textAlign,
@@ -376,8 +382,12 @@ export default async function* buildTextNodes(
         lines++
         height += currentLineHeight
         currentWidth = w
-        currentLineHeight = w ? Math.round(engine.height(word)) : 0
-        currentBaselineOffset = w ? Math.round(engine.baseline(word)) : 0
+        currentLineHeight = w
+          ? roundToLayout(engine.height(word), layoutScale)
+          : 0
+        currentBaselineOffset = w
+          ? roundToLayout(engine.baseline(word), layoutScale)
+          : 0
         lineSegmentNumber.push(1)
         lineIndex = -1
 
@@ -390,11 +400,14 @@ export default async function* buildTextNodes(
       } else {
         // It fits into the current line.
         currentWidth += w
-        const glyphHeight = Math.round(engine.height(word))
+        const glyphHeight = roundToLayout(engine.height(word), layoutScale)
         if (glyphHeight > currentLineHeight) {
           // Use the baseline of the highest segment as the baseline of the line.
           currentLineHeight = glyphHeight
-          currentBaselineOffset = Math.round(engine.baseline(word))
+          currentBaselineOffset = roundToLayout(
+            engine.baseline(word),
+            layoutScale
+          )
         }
         if (allowedToJustify) {
           lineSegmentNumber[lineSegmentNumber.length - 1]++
@@ -491,7 +504,12 @@ export default async function* buildTextNodes(
     // When doing `text-wrap: balance`, we reflow the text multiple times
     // using binary search to find the best width.
     // https://www.w3.org/TR/css-text-4/#valdef-text-wrap-balance
-    if (textWrap === 'balance') {
+    if (
+      textWrap === 'balance' &&
+      lineWidths.length > 1 &&
+      lineWidths.length <= MAX_BALANCED_LINES
+    ) {
+      const lineCount = lineWidths.length
       let l = width / 2
       let r = width
       let m: number = width
@@ -504,47 +522,60 @@ export default async function* buildTextNodes(
           r = m
         }
       }
+      // Like Chrome, the lines are as even as possible, see
+      // `pickBalancedLimit()`.
+      const limit = pickBalancedLimit(r, width, (candidate) => {
+        flow(candidate)
+        return lineWidths.length === lineCount ? lineWidths.slice() : undefined
+      })
       // The lines are balanced, but like in browsers, the size of the text
       // doesn't change.
-      flow(r)
-      const _width = roundUpToLayout(width, pointScaleFactor)
+      flow(limit)
+      const _width = roundUpToLayout(width, layoutScale)
       measuredTextSize = { width: _width, height }
       return { width: _width, height }
     }
 
-    // When doing `text-wrap: pretty`, we try to avoid ending a paragraph with a single word
-    // by reshaping all lines in a way that achieves more balanced line lengths
-    // This "pretty" line breaking algorithm tries to achieve optimal line breaks
-    // that avoid orphans (single words at the end of a paragraph) and create
-    // visually pleasing line lengths.
-    if (textWrap === 'pretty') {
-      // Check if the last line has a single word or is very short
-      // (typically less than 1/3 of the container width)
-      const lastLineWidth = lineWidths[lineWidths.length - 1]
-      const isLastLineShort = lastLineWidth < width / 3
-
-      if (isLastLineShort) {
-        // Reflow the paragraph with slightly adjusted line breaks
-        // to avoid orphans and create more even line lengths
-        // This is a simplified approach - a real implementation would use a
-        // more sophisticated algorithm to find optimal line breaks
-
-        // We'll just reflow once with slightly reduced width to force
-        // redistribution of words. This is much simplified from the actual
-        // paragraph-level line breaking algorithm which would compute scores
-        // for different line break combinations.
-        const adjustedWidth = width * 0.9
-        const result = flow(adjustedWidth)
-
-        // Use the result if it reduces orphans without adding too many lines
-        if (result.height <= height * 1.3) {
-          measuredTextSize = { width, height: result.height }
-          return { width, height: result.height }
+    // With `text-wrap: pretty`, like in Chrome, the last line doesn't have a
+    // single word if the lines can be narrower without adding a line: they
+    // are as wide as possible with at least two words on the last line. Like
+    // with `balance`, the size of the text doesn't change.
+    // https://www.w3.org/TR/css-text-4/#valdef-text-wrap-pretty
+    if (textWrap === 'pretty' && lineWidths.length > 1) {
+      const lineCount = lineWidths.length
+      const lastLineWords = () => {
+        const last = lineWidths.length - 1
+        let count = 0
+        for (let j = 0; j < texts.length; j++) {
+          if (wordPositionInLayout[j]?.line === last && texts[j].trim()) {
+            count++
+          }
         }
+        return count
+      }
+      if (lastLineWords() === 1) {
+        const fits = (w: number) => {
+          flow(w)
+          return lineWidths.length === lineCount && lastLineWords() > 1
+        }
+        let l = width / 2
+        let r = width
+        let best: number | undefined
+        while (r - l > 0.5) {
+          // Narrower lines move words to the last line, until they add one.
+          const m = (l + r) / 2
+          if (fits(m)) best = m
+          if (lineWidths.length === lineCount && lastLineWords() === 1) r = m
+          else l = m
+        }
+        flow(best ?? width)
+        const _width = roundUpToLayout(width, layoutScale)
+        measuredTextSize = { width: _width, height }
+        return { width: _width, height }
       }
     }
 
-    const _width = roundUpToLayout(width, pointScaleFactor)
+    const _width = roundUpToLayout(width, layoutScale)
     measuredTextSize = { width: _width, height }
     return { width: _width, height }
   }
@@ -1106,7 +1137,10 @@ export default async function* buildTextNodes(
           fontSize,
           left: left + finalizedLeftOffset,
           // Since we need to pass the baseline position, add the ascender to the top.
-          top: top + topOffset + baselineOfWord + baselineDelta,
+          top: snapToDevicePixels(
+            top + topOffset + baselineOfWord + baselineDelta,
+            pointScaleFactor
+          ),
           letterSpacing,
           wordSpacing: wordSpacing as number,
           fontFeatureSettings,
@@ -1166,7 +1200,7 @@ export default async function* buildTextNodes(
           {
             fontSize,
             left: left + leftOffset,
-            top: top + topOffset,
+            top: snapToDevicePixels(top + topOffset, pointScaleFactor),
             letterSpacing,
             wordSpacing: wordSpacing as number,
             fontFeatureSettings,
@@ -1223,7 +1257,7 @@ export default async function* buildTextNodes(
       const svg = engine.getSVG(text, {
         fontSize,
         left: left + ellipsisPlan.left,
-        top: baselineTop,
+        top: snapToDevicePixels(baselineTop, pointScaleFactor),
         letterSpacing,
         wordSpacing: wordSpacing as number,
         fontFeatureSettings,

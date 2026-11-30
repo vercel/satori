@@ -842,4 +842,30 @@ describe('grid shorthands', () => {
     )
     expect(await render('min(25%, 60px) 1fr')).toBe(await render('50px 1fr'))
   })
+
+  it('should use the baselines of grid items for the grid', async () => {
+    const tops: Record<string, number> = {}
+    await satori(
+      <div style={{ display: 'flex', alignItems: 'baseline', fontSize: 16 }}>
+        <span key='label' style={{ display: 'block' }}>
+          Label
+        </span>
+        <span style={{ display: 'inline-grid' }}>
+          <span key='item' style={{ display: 'block', padding: 4 }}>
+            Item
+          </span>
+        </span>
+      </div>,
+      {
+        width: 200,
+        height: 100,
+        fonts,
+        onNodeDetected: ({ key, top }) => {
+          if (key) tops[key] = top
+        },
+      }
+    )
+    // The baseline of the grid is the one of its item, below its padding.
+    expect(tops.label - tops.item).toBe(4)
+  })
 })

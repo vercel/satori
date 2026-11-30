@@ -275,6 +275,39 @@ async function capture(page: Page, testCase: FidelityCase): Promise<Snapshot> {
   }
 }
 
+/** The text of the elements of a snapshot. */
+function textOf(node: SnapshotNode): string {
+  return typeof node === 'string' ? node : node[2].map(textOf).join(' ')
+}
+
+/**
+ * Draws the emojis of a snapshot with the emoji font of Chrome, as PNGs of
+ * their em squares, centered like Satori draws images of graphemes.
+ */
+async function drawEmoji(page: Page, snapshot: Snapshot) {
+  const emoji: Record<string, string> = await page.evaluate(`(() => {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    const result = {}
+    for (const { segment } of segmenter.segment(${JSON.stringify(
+      textOf(snapshot.root)
+    )})) {
+      if (result[segment] || !/\\p{Extended_Pictographic}|\\p{Regional_Indicator}/u.test(segment)) continue
+      const size = 128
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = size
+      const context = canvas.getContext('2d')
+      context.font = size + 'px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"'
+      const metrics = context.measureText(segment)
+      const top = metrics.actualBoundingBoxAscent
+      const bottom = metrics.actualBoundingBoxDescent
+      context.fillText(segment, (size - metrics.width) / 2, (size + top - bottom) / 2)
+      result[segment] = canvas.toDataURL('image/png')
+    }
+    return result
+  })()`)
+  return Object.keys(emoji).length ? emoji : undefined
+}
+
 /** Renders a snapshot with Chrome, returning the image and its height. */
 async function renderReference(
   page: Page,
@@ -306,7 +339,14 @@ async function renderReference(
       if (next === height) break
       height = next
     }
-    return { image: await page.screenshot(snapshot.width, height), height }
+    // If it doesn't settle, the image is still of the layout with a viewport
+    // as high as the image, which Satori renders.
+    await page.setViewport(snapshot.width, height)
+    return {
+      image: await page.screenshot(snapshot.width, height),
+      height,
+      emoji: await drawEmoji(page, snapshot),
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -329,8 +369,14 @@ try {
     const snapshot = referenceOnly
       ? readSnapshot(testCase.name)
       : await capture(page, testCase)
-    const { image, height } = await renderReference(page, snapshot, testCase)
+    const { image, height, emoji } = await renderReference(
+      page,
+      snapshot,
+      testCase
+    )
     snapshot.height = height
+    if (emoji) snapshot.emoji = emoji
+    else delete snapshot.emoji
     writeFileSync(join(dir, 'snapshot.json'), JSON.stringify(snapshot) + '\n')
     writeFileSync(join(dir, 'chrome.png'), image)
     console.log(

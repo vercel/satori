@@ -305,4 +305,22 @@ describe('transform', () => {
     )
     expect(await toImage(svg, 420)).toMatchImageSnapshot()
   })
+
+  it('should support percentages in math functions of scales', async () => {
+    const render = (transform: string) =>
+      satori(
+        <div style={{ display: 'flex', width: 100, height: 100 }}>
+          <div
+            style={{ width: 50, height: 20, background: 'red', transform }}
+          />
+        </div>,
+        { width: 100, height: 100, fonts }
+      )
+    expect(await render('scale(calc(100% * -1))')).toBe(
+      await render('scale(-1)')
+    )
+    expect(await render('scaleX(calc(50% + 25%))')).toBe(
+      await render('scaleX(0.75)')
+    )
+  })
 })
