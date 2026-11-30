@@ -116,6 +116,12 @@ export type SatoriOptions = (
    * keep them as they are written. Defaults to `true`.
    */
   convertColors?: boolean
+  /**
+   * The device pixel ratio of the image. The layout is computed at 1/64 px,
+   * and the edges of boxes and the baselines of text are drawn at multiples
+   * of `1 / pointScaleFactor` px, like in browsers. `0` neither rounds the
+   * layout nor snaps what is drawn. Defaults to `1`.
+   */
   pointScaleFactor?: number
 }
 export type { SatoriNode }
