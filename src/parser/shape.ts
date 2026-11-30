@@ -1,4 +1,4 @@
-import { lengthToNumber } from '../utils.js'
+import { lengthToNumber, splitEffects } from '../utils.js'
 import { default as buildBorderRadius } from '../builder/border-radius.js'
 import { getStylesForProperty } from 'css-to-react-native'
 import { parseShapeFunction } from './shape-function.js'
@@ -122,11 +122,12 @@ export function createShapeParser(
     return {
       type: 'polygon',
       'fill-rule': fillRule,
-      points: points
-        .split(',')
+      // Points are separated by commas, and their coordinates by spaces, but
+      // not in math functions like `calc(100% - 10px)`.
+      points: splitEffects(points)
         .map((v) =>
-          v
-            .split(' ')
+          splitEffects(v, /\s/)
+            .filter(Boolean)
             .map((k, i) =>
               lengthToNumber(
                 k,

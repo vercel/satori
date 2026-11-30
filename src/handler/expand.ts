@@ -11,7 +11,7 @@ import {
   splitRadius,
 } from '../parser/border-radius.js'
 import { parseElementStyle } from 'css-background-parser'
-import { parse as parseBoxShadow } from 'css-box-shadow'
+import { parseBoxShadow } from '../parser/box-shadow.js'
 import cssColorParse from 'parse-css-color'
 import {
   convertColors as convertColorValues,
@@ -684,8 +684,10 @@ function handleSpecialCase(
     if (!value) {
       throw new Error('Invalid `boxShadow` value: "' + value + '".')
     }
+    const shadows = typeof value === 'string' ? parseBoxShadow(value) : value
+    // `none` has no shadows.
     return {
-      [name]: typeof value === 'string' ? parseBoxShadow(value) : value,
+      [name]: Array.isArray(shadows) && !shadows.length ? undefined : shadows,
     }
   }
 

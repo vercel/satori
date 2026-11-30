@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@babel/runtime": "^7.19.0",
-    "@resvg/resvg-js": "^2.1.0",
+    "@resvg/resvg-js": "^2.6.2",
     "@resvg/resvg-wasm": "^2.3.1",
     "@sugar-high/react": "^2.4.0",
     "blob-stream": "^0.1.3",

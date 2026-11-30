@@ -95,6 +95,15 @@ describe('display', () => {
   it('should lay out <html> and <body> like browsers', async () => {
     const content = <div style={{ height: 20, backgroundColor: 'blue' }} />
     const options = { width: 100, height: 60, fonts }
+    const expected = await satori(
+      <div style={{ display: 'block' }}>
+        <div style={{ display: 'block', margin: 8, backgroundColor: 'red' }}>
+          {content}
+        </div>
+      </div>,
+      options
+    )
+    // The background of the root element covers the canvas.
     expect(
       await satori(
         <html style={{ backgroundColor: 'gray' }}>
@@ -103,15 +112,26 @@ describe('display', () => {
         options
       )
     ).toBe(
-      await satori(
-        <div style={{ display: 'block', backgroundColor: 'gray' }}>
-          <div style={{ display: 'block', margin: 8, backgroundColor: 'red' }}>
-            {content}
-          </div>
-        </div>,
-        options
+      expected.replace(
+        /^<svg[^>]*>/,
+        '$&<rect x="0" y="0" width="100" height="60" fill="gray"/>'
       )
     )
+  })
+
+  it('should propagate the background of <body> to the canvas', async () => {
+    const svg = await satori(
+      <html>
+        <body style={{ margin: 0, backgroundColor: 'red' }}>
+          <div style={{ marginTop: 20, height: 10 }} />
+        </body>
+      </html>,
+      { width: 100, height: 60, fonts }
+    )
+    expect(svg).toContain(
+      '<rect x="0" y="0" width="100" height="60" fill="red"/>'
+    )
+    expect(svg.match(/fill="red"/g)).toHaveLength(1)
   })
 
   it('should hide elements like browsers', async () => {

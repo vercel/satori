@@ -30,6 +30,11 @@ export interface Snapshot {
   depth: number
   /** The style rules that match elements of the snapshot. */
   css: string
+  /**
+   * The emojis in the text, drawn by Chrome with its emoji font, which Satori
+   * draws as images like users do with `graphemeImages`.
+   */
+  emoji?: Record<string, string>
 }
 
 /** A font file for a font family of a page. */

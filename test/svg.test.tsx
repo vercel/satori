@@ -676,4 +676,73 @@ describe('SVG', () => {
     })
     expect(await toImage(svg, 400)).toMatchImageSnapshot()
   })
+
+  it('should draw text with the fonts', async () => {
+    const svg = await satori(
+      <div
+        style={{
+          display: 'flex',
+          width: 200,
+          height: 100,
+          background: 'white',
+          color: 'blue',
+          fontSize: 12,
+        }}
+      >
+        <svg width='200' height='100' viewBox='0 0 200 100'>
+          <line x1='100' y1='0' x2='100' y2='100' stroke='#ccc' />
+          <line x1='0' y1='30' x2='200' y2='30' stroke='#ccc' />
+          <text x='100' y='30' fontSize='20' textAnchor='middle'>
+            Middle
+          </text>
+          <text
+            x='100'
+            y='60'
+            fill='currentColor'
+            textAnchor='end'
+            dominantBaseline='middle'
+          >
+            End <tspan fill='red'>red</tspan>
+          </text>
+          <text x='10' y='90' style={{ fontSize: 16, letterSpacing: 2 }}>
+            Style
+          </text>
+        </svg>
+      </div>,
+      { width: 200, height: 100, fonts }
+    )
+    expect(svg).not.toContain('%3Ctext')
+    expect(await toImage(svg, 200)).toMatchImageSnapshot()
+  })
+
+  it('should apply the paint properties of the style of the svg', async () => {
+    const render = (props: object) =>
+      satori(
+        <svg width='20' height='20' viewBox='0 0 20 20' {...props}>
+          <rect width='20' height='20' />
+        </svg>,
+        { width: 20, height: 20, fonts }
+      )
+    // Its style overrides its attributes, like in browsers.
+    expect(await render({ fill: 'black', style: { fill: 'red' } })).toBe(
+      await render({ fill: 'red' })
+    )
+  })
+
+  it('should scale dashes by the pathLength of shapes', async () => {
+    const render = (props: object) =>
+      satori(
+        <svg width='200' height='20' viewBox='0 0 200 20'>
+          <line x1='0' y1='10' x2='200' y2='10' stroke='black' {...props} />
+        </svg>,
+        { width: 200, height: 20, fonts }
+      )
+    expect(
+      await render({
+        pathLength: 100,
+        strokeDasharray: '10 5',
+        strokeDashoffset: 5,
+      })
+    ).toBe(await render({ strokeDasharray: '20 10', strokeDashoffset: 10 }))
+  })
 })

@@ -3,6 +3,7 @@ import escapeHTML from 'escape-html'
 import LineBreaker from 'linebreak'
 
 import CssDimension from './vendor/parse-css-dimension/index.js'
+import { MATH_FUNCTION, parseMath } from './parser/math.js'
 import type { CalcLength, Size } from './layout-engine/node.js'
 
 export function isReactElement(node: ReactNode): node is ReactElement {
@@ -89,7 +90,8 @@ const ANGLES = new Set(['deg', 'rad', 'turn', 'grad'])
 
 /**
  * Converts a length to px, or an angle to degrees. Percentages are of
- * `baseLength` if `percentage` is set. Returns `undefined` for other values.
+ * `baseLength` if `percentage` is set, also in math functions like `calc()`.
+ * Returns `undefined` for other values.
  */
 export function lengthToNumber(
   length: string | number,
@@ -100,6 +102,17 @@ export function lengthToNumber(
 ): number | undefined {
   if (typeof length === 'number') return length
   if (typeof length !== 'string') return
+
+  if (MATH_FUNCTION.test(length.trim())) {
+    const math = parseMath(length, (part) =>
+      lengthToNumber(part, baseFontSize, baseLength, inheritedStyle)
+    )
+    if (!math || math.type !== 'length' || (math.percentage && !percentage)) {
+      return
+    }
+    const value = math.evaluate(baseLength)
+    return Number.isFinite(value) ? value : undefined
+  }
 
   const match = DIMENSION.exec(length.trim())
   if (!match) return
@@ -642,17 +655,78 @@ export function splitEffects(
   return result
 }
 
+/** Like in Chrome, paragraphs with more lines aren't balanced. */
+export const MAX_BALANCED_LINES = 6
+
 /**
- * Rounds a size up to a multiple of `1 / pointScaleFactor`, so that rounding
- * the layout to it doesn't make text wrap. Layouts that aren't rounded, with
+ * The width limit that balances the lines of a paragraph, from the narrowest
+ * one that doesn't add a line to the available width. Like the score-based
+ * line breaker of Chrome, the lines with the least sum of squared space left
+ * at their ends win, and the narrower limit on ties. `layout` returns the
+ * widths of the lines with a limit, or `undefined` if the number of lines
+ * changes.
+ */
+export function pickBalancedLimit(
+  narrowest: number,
+  available: number,
+  layout: (limit: number) => number[] | undefined
+) {
+  let best = narrowest
+  let bestScore = Infinity
+  const steps = Math.min(64, Math.max(1, Math.ceil(available - narrowest)))
+  for (let i = 0; i <= steps; i++) {
+    const limit = narrowest + ((available - narrowest) * i) / steps
+    const widths = layout(limit)
+    if (!widths) continue
+    const score = widths.reduce((sum, w) => sum + (available - w) ** 2, 0)
+    if (score < bestScore - 1e-6) {
+      bestScore = score
+      best = limit
+    }
+  }
+  return best
+}
+
+/**
+ * Rounds a value of the layout, e.g. the height of a line, to a multiple of
+ * `1 / layoutScale`, or not with `0`, see `toLayoutScale()`.
+ */
+export function roundToLayout(value: number, layoutScale: number) {
+  return layoutScale ? Math.round(value * layoutScale) / layoutScale : value
+}
+
+/**
+ * The scale that layouts are rounded at for a `pointScaleFactor`: like in
+ * browsers, they're finer than device pixels, at 1/64 px, which keeps text
+ * where it is, and boxes are drawn at device pixels instead, see
+ * `snapToDevicePixels()`. Layouts aren't rounded with `0`.
+ */
+export function toLayoutScale(pointScaleFactor = 1) {
+  return pointScaleFactor === 0 ? 0 : Math.max(64, pointScaleFactor)
+}
+
+/**
+ * Rounds a position to device pixels, multiples of `1 / pointScaleFactor`,
+ * or not with `0`. Like in browsers, the edges of boxes and the baselines of
+ * text are drawn at device pixels, but text isn't horizontally.
+ */
+export function snapToDevicePixels(value: number, pointScaleFactor = 1) {
+  return pointScaleFactor === 0
+    ? value
+    : Math.round(value * pointScaleFactor) / pointScaleFactor
+}
+
+/**
+ * Rounds a size up to a multiple of `1 / layoutScale`, so that rounding the
+ * layout to it doesn't make text wrap, see `toLayoutScale()`. Layouts that aren't rounded, with
  * `0`, are computed with 32-bit floats, so a small margin keeps them from
  * making it smaller. `epsilon` absorbs floating point errors.
  */
 export function roundUpToLayout(
   value: number,
-  pointScaleFactor = 1,
+  layoutScale: number,
   epsilon = 0
 ) {
-  if (!pointScaleFactor) return value + 1e-3
-  return Math.ceil(value * pointScaleFactor - epsilon) / pointScaleFactor
+  if (!layoutScale) return value + 1e-3
+  return Math.ceil(value * layoutScale - epsilon) / layoutScale
 }

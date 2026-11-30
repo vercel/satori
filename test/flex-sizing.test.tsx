@@ -283,4 +283,31 @@ describe('Flex sizing', () => {
     )
     expect(await toImage(svg, 100)).toMatchImageSnapshot()
   })
+
+  it('should size columns with negative margins and minimum sizes', async () => {
+    const heights: Record<string, number> = {}
+    await satori(
+      <div style={{ display: 'block', width: 100 }}>
+        <div key='column' style={{ display: 'flex', flexDirection: 'column' }}>
+          <div
+            style={{
+              display: 'flex',
+              marginTop: -20,
+              minHeight: 10,
+              height: 50,
+            }}
+          />
+        </div>
+      </div>,
+      {
+        width: 100,
+        height: 100,
+        fonts,
+        onNodeDetected: ({ key, height }) => {
+          if (key) heights[key] = height
+        },
+      }
+    )
+    expect(heights.column).toBe(30)
+  })
 })

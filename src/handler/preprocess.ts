@@ -15,6 +15,13 @@ import {
   parseViewBox,
   midline,
 } from '../utils.js'
+import { getShapeLength } from '../parser/path-length.js'
+import {
+  getSVGTextStyle,
+  isSVGTextProperty,
+  renderSVGText,
+  type SVGTextContext,
+} from './svg-text.js'
 
 // Based on
 // https://raw.githubusercontent.com/facebook/react/master/packages/react-dom/src/shared/possibleStandardNames.js
@@ -105,6 +112,37 @@ const ATTRIBUTE_MAPPING = {
   xmlnsXlink: 'xmlns:xlink',
 } as const
 
+/**
+ * Scales the lengths of `stroke-dasharray` or `stroke-dashoffset` without
+ * units, which are in user units like `pathLength`.
+ */
+function scaleDashes(value: unknown, scale: number) {
+  if (typeof value === 'number') return value * scale
+  if (typeof value !== 'string') return value
+  return value.replace(
+    /(^|[\s,])([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px)?(?=$|[\s,])/gi,
+    (_, separator: string, number: string) =>
+      separator + Math.round(parseFloat(number) * scale * 1000) / 1000
+  )
+}
+
+/** The properties of the style of an `<svg>` that its content inherits. */
+const SVG_PAINT_PROPERTIES = [
+  'fill',
+  'fillOpacity',
+  'fillRule',
+  'stroke',
+  'strokeWidth',
+  'strokeOpacity',
+  'strokeLinecap',
+  'strokeLinejoin',
+  'strokeDasharray',
+  'strokeDashoffset',
+  'strokeMiterlimit',
+  'paintOrder',
+  'shapeRendering',
+] as const
+
 // The original characters make SVG suitable for a data URL. Ampersands are
 // additionally encoded so inner XML entities survive the enclosing SVG parse.
 const EMBEDDED_SVG_DATA_URL_SYMBOLS = /[\r\n%#()<>?[\\\]^`{|}"'&]/g
@@ -162,7 +200,8 @@ function translateSVGNodeToSVGString(
     | (ReactElement | string | typeof Fragment)[],
   inheritedColor: string,
   convertColors: boolean,
-  inheritedVariables: CSSVariables = {}
+  inheritedVariables: CSSVariables = {},
+  text?: SVGTextContext
 ): string {
   if (!node) return ''
   if (Array.isArray(node)) {
@@ -172,7 +211,8 @@ function translateSVGNodeToSVGString(
           n,
           inheritedColor,
           convertColors,
-          inheritedVariables
+          inheritedVariables,
+          text
         )
       )
       .join('')
@@ -180,12 +220,6 @@ function translateSVGNodeToSVGString(
   if (typeof node !== 'object') return escapeXMLText(node)
 
   const type = node.type
-  if (type === 'text') {
-    throw new Error(
-      '<text> nodes are not currently supported, please convert them to <path>'
-    )
-  }
-
   const { children, style, ...restProps } = node.props || {}
   const variables = getSVGVariables(style, inheritedVariables)
   const color = resolveSVGVariables(style?.color, variables)
@@ -193,12 +227,65 @@ function translateSVGNodeToSVGString(
     ? String(resolveSVGColors(color, inheritedColor, convertColors))
     : inheritedColor
 
+  if (type === 'text') {
+    if (!text) {
+      throw new Error(
+        '<text> nodes are not currently supported, please convert them to <path>'
+      )
+    }
+    // Text is drawn as the paths of its glyphs, in groups with the other
+    // attributes of the text and its spans.
+    const colorOf = (element: ReactElement) => {
+      if (element === node) return currentColor
+      const value = resolveSVGVariables(element.props?.style?.color, variables)
+      return value
+        ? String(resolveSVGColors(value, currentColor, convertColors))
+        : currentColor
+    }
+    return renderSVGText(
+      node as ReactElement,
+      text,
+      (element, inherited) => {
+        const elementColor = colorOf(element)
+        return getSVGTextStyle(
+          element.props || {},
+          element.props?.style,
+          inherited,
+          (value) =>
+            resolveSVGColors(
+              resolveSVGVariables(value, variables),
+              elementColor,
+              convertColors
+            )
+        )
+      },
+      (element, content) => {
+        const {
+          children: _,
+          style: elementStyle,
+          ...props
+        } = element.props || {}
+        return serializeSVGElement(
+          'g',
+          props,
+          elementStyle,
+          variables,
+          colorOf(element),
+          convertColors,
+          content,
+          isSVGTextProperty
+        )
+      }
+    )
+  }
+
   if ((type as typeof node.type | typeof FragmentSymbol) === FragmentSymbol) {
     return translateSVGNodeToSVGString(
       children,
       currentColor,
       convertColors,
-      variables
+      variables,
+      text
     )
   }
 
@@ -206,8 +293,49 @@ function translateSVGNodeToSVGString(
     throw new Error('Only intrinsic elements are supported inside <svg>')
   }
 
+  return serializeSVGElement(
+    type,
+    restProps,
+    style,
+    variables,
+    currentColor,
+    convertColors,
+    translateSVGNodeToSVGString(
+      children,
+      currentColor,
+      convertColors,
+      variables,
+      text && {
+        ...text,
+        style: getSVGTextStyle(restProps, style, text.style, (value) =>
+          resolveSVGColors(
+            resolveSVGVariables(value, variables),
+            currentColor,
+            convertColors
+          )
+        ),
+      }
+    )
+  )
+}
+
+/**
+ * Serializes an element of an SVG with its attributes and style, without the
+ * ones that `skip` returns `true` for.
+ */
+function serializeSVGElement(
+  type: string,
+  restProps: Record<string, unknown>,
+  style: Record<string, unknown> | undefined,
+  variables: CSSVariables,
+  currentColor: string,
+  convertColors: boolean,
+  content: string,
+  skip?: (name: string) => boolean
+) {
   const attrs: Record<string, unknown> = {}
   for (const [k, value] of Object.entries(restProps)) {
+    if (skip?.(k)) continue
     const withVariables = resolveSVGVariables(value, variables)
     if (withVariables === undefined) continue
     let resolvedValue = resolveSVGColors(
@@ -227,14 +355,39 @@ function translateSVGNodeToSVGString(
     attrs[name] = resolvedValue
   }
 
+  // Dashes are scaled by the `pathLength` of the shape, which renderers like
+  // resvg don't support, so they're scaled to its actual length instead.
+  let dashScale = 1
+  if (attrs.pathLength !== undefined) {
+    const pathLength = parseFloat(String(attrs.pathLength))
+    const length = getShapeLength(type, attrs)
+    if (pathLength > 0 && length !== undefined && length > 0) {
+      dashScale = length / pathLength
+    }
+    delete attrs.pathLength
+  }
+  if (dashScale !== 1) {
+    for (const name of ['stroke-dasharray', 'stroke-dashoffset']) {
+      if (attrs[name] !== undefined) {
+        attrs[name] = scaleDashes(attrs[name], dashScale)
+      }
+    }
+  }
+
   if (style) {
     const declarations: string[] = []
     for (const [k, value] of Object.entries(style)) {
       // Custom properties are resolved above.
-      if (k.startsWith('--')) continue
-      const resolved =
+      if (k.startsWith('--') || skip?.(k)) continue
+      let resolved =
         k === 'color' ? currentColor : resolveSVGVariables(value, variables)
       if (resolved === undefined) continue
+      if (
+        dashScale !== 1 &&
+        (k === 'strokeDasharray' || k === 'strokeDashoffset')
+      ) {
+        resolved = scaleDashes(resolved, dashScale)
+      }
       declarations.push(
         `${midline(k)}:${
           k === 'color'
@@ -246,16 +399,7 @@ function translateSVGNodeToSVGString(
     if (declarations.length) attrs.style = declarations.join(';')
   }
 
-  return buildXMLString(
-    type,
-    attrs,
-    translateSVGNodeToSVGString(
-      children,
-      currentColor,
-      convertColors,
-      variables
-    )
-  )
+  return buildXMLString(type, attrs, content)
 }
 /**
  * Serializes an SVG `<filter>` of the document with an `id`, for the
@@ -335,7 +479,8 @@ export async function SVGNodeToImage(
   node: ReactElement,
   inheritedColor: string,
   convertColors = true,
-  inheritedVariables: CSSVariables = {}
+  inheritedVariables: CSSVariables = {},
+  text?: SVGTextContext
 ): Promise<string> {
   let {
     viewBox,
@@ -380,6 +525,19 @@ export async function SVGNodeToImage(
     const name = ATTRIBUTE_MAPPING[k] || k
     attrs[name] = resolveSVGColors(resolved, currentColor, convertColors)
   }
+  // Its style overrides its presentation attributes, and is inherited by its
+  // content. Other properties, e.g. its size, are of its box.
+  if (style && typeof style === 'object') {
+    for (const k of SVG_PAINT_PROPERTIES) {
+      const value = resolveSVGVariables(style[k], variables)
+      if (value === undefined || value === null || value === '') continue
+      attrs[ATTRIBUTE_MAPPING[k] || k] = resolveSVGColors(
+        value,
+        currentColor,
+        convertColors
+      )
+    }
+  }
 
   const serializedSVG = buildXMLString(
     'svg',
@@ -388,7 +546,17 @@ export async function SVGNodeToImage(
       children,
       currentColor,
       convertColors,
-      variables
+      variables,
+      text && {
+        ...text,
+        style: getSVGTextStyle(restProps, style, text.style, (value) =>
+          resolveSVGColors(
+            resolveSVGVariables(value, variables),
+            currentColor,
+            convertColors
+          )
+        ),
+      }
     )
   )
 
