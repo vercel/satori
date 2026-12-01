@@ -1,5 +1,7 @@
 /**
- * Parses `calc()`, `min()`, `max()` and `clamp()`.
+ * Parses `calc()`, the comparison functions `min()`, `max()` and `clamp()`,
+ * the stepped value functions `round()`, `mod()` and `rem()`, and the sign
+ * functions `abs()` and `sign()`.
  * https://drafts.csswg.org/css-values-4/#math
  */
 
@@ -12,11 +14,12 @@ export interface MathValue {
   type: 'length' | 'number'
 }
 
-export const MATH_FUNCTION = /^(calc|min|max|clamp)\(/i
+export const MATH_FUNCTION = /^(calc|min|max|clamp|round|mod|rem|abs|sign)\(/i
 
 type Token =
   | { kind: 'value'; value: number; unit: string }
   | { kind: 'function'; name: string }
+  | { kind: 'keyword'; name: string }
   | { kind: '(' | ')' | ',' | '+' | '-' | '*' | '/' }
 
 const NUMBER = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)([a-z]+|%)?/i
@@ -49,6 +52,13 @@ function tokenize(input: string): Token[] {
     if (name) {
       tokens.push({ kind: 'function', name: name[1].toLowerCase() })
       i += name[0].length
+      continue
+    }
+    // The rounding strategy of `round()`.
+    const keyword = /^(nearest|up|down|to-zero)(?![\w-])/i.exec(input.slice(i))
+    if (keyword) {
+      tokens.push({ kind: 'keyword', name: keyword[1].toLowerCase() })
+      i += keyword[0].length
       continue
     }
     if ('(),+-*/'.includes(char)) {
@@ -186,6 +196,60 @@ export function parseMath(
             pick(...nodes.map((node) => node.evaluate(basis))),
         }
       }
+      if (token.name === 'round') {
+        let strategy = 'nearest'
+        const next = peek()
+        if (next?.kind === 'keyword') {
+          strategy = next.name
+          index++
+          expect(',')
+        }
+        const nodes = list()
+        if (nodes.length > 2) throw new Error('Expected 1 or 2 values.')
+        // The step can only be omitted for numbers, and is then 1.
+        if (nodes.length === 1 && nodes[0].type !== 'number') {
+          throw new Error('Expected a step.')
+        }
+        const [a, b] = nodes
+        return {
+          type: a.type,
+          percentage: nodes.some((node) => node.percentage),
+          evaluate: (basis) =>
+            round(strategy, a.evaluate(basis), b ? b.evaluate(basis) : 1),
+        }
+      }
+      if (token.name === 'mod' || token.name === 'rem') {
+        const nodes = list()
+        if (nodes.length !== 2) throw new Error('Expected 2 values.')
+        const [a, b] = nodes
+        // `mod()` has the sign of the divisor, and `rem()` of the dividend.
+        const truncate = token.name === 'mod' ? Math.floor : Math.trunc
+        return {
+          type: a.type,
+          percentage: nodes.some((node) => node.percentage),
+          evaluate: (basis) => {
+            const dividend = a.evaluate(basis)
+            const divisor = b.evaluate(basis)
+            return dividend - divisor * truncate(dividend / divisor)
+          },
+        }
+      }
+      if (token.name === 'abs' || token.name === 'sign') {
+        const nodes = list()
+        if (nodes.length !== 1) throw new Error('Expected 1 value.')
+        const [a] = nodes
+        return token.name === 'abs'
+          ? {
+              type: a.type,
+              percentage: a.percentage,
+              evaluate: (basis) => Math.abs(a.evaluate(basis)),
+            }
+          : {
+              type: 'number',
+              percentage: a.percentage,
+              evaluate: (basis) => Math.sign(a.evaluate(basis)),
+            }
+      }
       if (token.name === 'clamp') {
         const nodes = list()
         if (nodes.length !== 3) throw new Error('Expected 3 values.')
@@ -210,5 +274,27 @@ export function parseMath(
     return node
   } catch {
     return
+  }
+}
+
+/**
+ * Rounds `value` to a multiple of `step` with a rounding strategy. `nearest`
+ * rounds halfway values up, towards positive infinity.
+ * https://drafts.csswg.org/css-values-4/#round-func
+ */
+function round(strategy: string, value: number, step: number) {
+  if (!step || !Number.isFinite(value)) return NaN
+  step = Math.abs(step)
+  const lower = Math.floor(value / step) * step
+  const upper = lower + step
+  switch (strategy) {
+    case 'up':
+      return value === lower ? lower : upper
+    case 'down':
+      return lower
+    case 'to-zero':
+      return value < 0 ? (value === lower ? lower : upper) : lower
+    default:
+      return value - lower < upper - value ? lower : upper
   }
 }

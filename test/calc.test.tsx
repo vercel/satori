@@ -28,6 +28,31 @@ describe('Math functions', () => {
     expect(evaluate('calc(1px + )')).toBeUndefined()
   })
 
+  it('should parse stepped value and sign functions', () => {
+    // Halfway values are rounded up, towards positive infinity.
+    expect(evaluate('round(7.5px, 5px)')).toBe(10)
+    expect(evaluate('round(-7.5px, 5px)')).toBe(-5)
+    expect(evaluate('round(nearest, 12px, 5px)')).toBe(10)
+    expect(evaluate('round(up, 11px, 5px)')).toBe(15)
+    expect(evaluate('round(down, 14px, 5px)')).toBe(10)
+    expect(evaluate('round(to-zero, -14px, 5px)')).toBe(-10)
+    expect(evaluate('round(up, -14px, 5px)')).toBe(-10)
+    expect(evaluate('round(2.5)')).toBe(3)
+    // Percentages are resolved before rounding.
+    expect(evaluate('calc(0.02px + round(100% + 0.2px, 1px))', 99.6)).toBe(
+      100.02
+    )
+    expect(evaluate('mod(-7px, 5px)')).toBe(3)
+    expect(evaluate('rem(-7px, 5px)')).toBe(-2)
+    expect(evaluate('mod(110%, 25px)', 100)).toBe(10)
+    expect(evaluate('abs(-12%)', 100)).toBe(12)
+    expect(evaluate('calc(sign(-2px) * 10px)')).toBe(-10)
+    // The step of lengths can't be omitted.
+    expect(evaluate('round(10px)')).toBeUndefined()
+    expect(evaluate('mod(10px)')).toBeUndefined()
+    expect(evaluate('round(up)')).toBeUndefined()
+  })
+
   it('should resolve math functions in lengths', async () => {
     const bar = (style, color) => (
       <div

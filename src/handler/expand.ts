@@ -43,12 +43,48 @@ import parseTransform, {
 } from '../parser/transform.js'
 import { FontWeight, FontStyle } from '../font.js'
 import { MATH_FUNCTION, parseMath } from '../parser/math.js'
+import { isLonghandOf } from './shorthands.js'
 import {
   extractCustomProperties,
   mergeVariables,
   resolveVariables,
   CSSVariables,
 } from './variables.js'
+
+const CSS_WIDE_KEYWORD = /^(inherit|initial|unset|revert|revert-layer)$/i
+
+/**
+ * Elements don't have anchors, so `anchor()` and `anchor-size()` are their
+ * fallback, like in browsers without an anchor. Without a fallback, the value
+ * is invalid at computed-value time, and `undefined` is returned.
+ * https://drafts.csswg.org/css-anchor-position-1/#anchor-valid
+ */
+function resolveAnchorFunctions<T>(value: T): T | undefined {
+  if (typeof value !== 'string' || !/anchor(-size)?\(/i.test(value)) {
+    return value
+  }
+  let valid = true
+  const parsed = valueParser(value)
+  parsed.walk((node) => {
+    if (node.type !== 'function' || !/^anchor(-size)?$/i.test(node.value)) {
+      return
+    }
+    const comma = node.nodes.findIndex(
+      (child) => child.type === 'div' && child.value === ','
+    )
+    const fallback =
+      comma < 0
+        ? undefined
+        : resolveAnchorFunctions(
+            valueParser.stringify(node.nodes.slice(comma + 1)).trim()
+          )
+    if (fallback === undefined) valid = false
+    // The function is replaced by its fallback.
+    Object.assign(node, { type: 'word', value: fallback ?? '', nodes: [] })
+    return false
+  })
+  return valid ? (parsed.toString() as T) : undefined
+}
 
 // https://react-cn.github.io/react/tips/style-props-value-px.html
 const optOutPx = new Set([
@@ -552,6 +588,8 @@ function handleSpecialCase(
   }
 
   if (name === 'fontFamily') {
+    // List markers have the parsed families of their list items.
+    if (Array.isArray(value)) return { fontFamily: value }
     return {
       fontFamily: (value as string).split(',').map((_v) => {
         return _v
@@ -1218,20 +1256,29 @@ export default function expand(
       }
 
       const name = getPropertyName(prop)
-      // Resolve CSS variables before preprocessing
-      const resolvedValue = resolveVariables(
-        processableStyle[prop],
-        mergedVariables
+      // Resolve CSS variables before preprocessing, and anchor functions,
+      // which don't have an anchor.
+      const resolvedValue = resolveAnchorFunctions(
+        resolveVariables(processableStyle[prop], mergedVariables)
       )
       // Like in browsers, a declaration that is invalid at computed-value
       // time, or empty after var() is resolved, behaves as `unset`: inherited
       // properties keep the inherited value, and others their initial value.
+      // CSS-wide keywords from var(), like `var(--a, unset)`, are resolved
+      // after the others, so they're `unset` too, as `inherit` is for
+      // properties that aren't inherited.
       if (
         resolvedValue === undefined ||
         (typeof resolvedValue === 'string' &&
-          !resolvedValue.trim() &&
-          resolvedValue !== processableStyle[prop])
+          ((!resolvedValue.trim() &&
+            resolvedValue !== processableStyle[prop]) ||
+            CSS_WIDE_KEYWORD.test(resolvedValue.trim())))
       ) {
+        // It also overrides earlier values, like the margins of the preset of
+        // paragraphs.
+        for (const key in serializedStyle) {
+          if (isLonghandOf(key, name)) delete serializedStyle[key]
+        }
         continue
       }
       // Colors are converted to be parsed. When they're kept, the converted
