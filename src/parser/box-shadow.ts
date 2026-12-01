@@ -5,6 +5,7 @@
  */
 
 import { splitEffects } from '../utils.js'
+import { MATH_FUNCTION } from './math.js'
 
 export interface BoxShadow {
   inset: boolean
@@ -16,7 +17,6 @@ export interface BoxShadow {
 }
 
 const LENGTH = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?([a-z]+|%)?$/i
-const MATH_FUNCTION = /^(calc|min|max|clamp)\(/i
 
 const isLength = (token: string) =>
   (LENGTH.test(token) && (/[a-z%]$/i.test(token) || parseFloat(token) === 0)) ||
