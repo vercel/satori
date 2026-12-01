@@ -380,8 +380,13 @@ export async function resolveImageData(
         )
       }
 
-      // Handle SVG specially
-      if (type === 'image/svg+xml' || type === 'application/svg+xml') {
+      // Handle SVG specially. The media type can have parameters, like
+      // `image/svg+xml;charset=utf-8`, and its case does not matter.
+      const mediaType = type?.split(';')[0].trim().toLowerCase()
+      if (
+        mediaType === 'image/svg+xml' ||
+        mediaType === 'application/svg+xml'
+      ) {
         return res.text()
       }
 
