@@ -6,6 +6,15 @@ import { isClass, isForwardRefComponent, isReactComponent } from '../utils.js'
 const RAW_TEXT_ELEMENTS = new Set(['style', 'script'])
 
 /**
+ * Where an element is created, which `inspect()` reports. React's dev runtime
+ * has it as `_source`, which copies of the element don't keep.
+ */
+const sourceOf = (element: ReactElement) => {
+  const source = (element as any)._source
+  return source?.fileName ? { __source: source } : {}
+}
+
+/**
  * Renders the components of an element tree, so that it only has intrinsic
  * elements, fragments and text. Components are required to be pure, so they
  * can be rendered once before layout, which then knows the whole tree, and
@@ -37,6 +46,7 @@ export async function resolveComponents(node: ReactNode): Promise<ReactNode> {
     const { dangerouslySetInnerHTML, ...rest } = props
     return {
       ...element,
+      ...sourceOf(element),
       props: {
         ...rest,
         children: String(dangerouslySetInnerHTML?.__html ?? ''),
@@ -47,6 +57,7 @@ export async function resolveComponents(node: ReactNode): Promise<ReactNode> {
   if (props.children === undefined) return element
   return {
     ...element,
+    ...sourceOf(element),
     props: { ...props, children: await resolveComponents(props.children) },
   }
 }

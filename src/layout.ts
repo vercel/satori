@@ -2,6 +2,7 @@
  * This module is used to calculate the layout of the current sub-tree.
  */
 
+import type { Collector } from './report/collector.js'
 import type { ReactElement, ReactNode } from 'react'
 import {
   isReactElement,
@@ -212,6 +213,8 @@ export interface LayoutContext {
   blockParagraph?: boolean
   /** The nodes of query containers, by their `CONTAINER_PROP`. */
   containers?: Map<number, LayoutNode>
+  /** Collects what the render finds, see `inspect()`. */
+  collector?: Collector
 }
 
 export interface SatoriNode {
@@ -387,6 +390,7 @@ export default async function* layout(
     context.containers?.set(props[CONTAINER_PROP], node)
   }
 
+  const record = context.collector?.addElement(id, element, type, props)
   const [computedStyle, newInheritableStyle] = await computeStyle(
     node,
     type,
@@ -394,11 +398,14 @@ export default async function* layout(
     style,
     props,
     context.replacedElements,
-    context.onStyleError,
+    record
+      ? context.collector!.styleErrorHandler(record, context.onStyleError)
+      : context.onStyleError,
     context.convertColors,
     context.pointScaleFactor,
     context.listDepth
   )
+  if (record) context.collector!.setStyle(record, computedStyle)
   // Like in browsers, the root element establishes an independent formatting
   // context, so the margins of its children don't collapse through it.
   if (context.formattingContext === 'root' && node.style.display === 'block') {
@@ -848,6 +855,7 @@ export default async function* layout(
       getTwStyles,
       onNodeDetected: context.onNodeDetected,
       onStyleError: context.onStyleError,
+      collector: context.collector,
       convertColors: context.convertColors,
       pointScaleFactor: context.pointScaleFactor,
       replacedElements: context.replacedElements,
@@ -975,6 +983,7 @@ export default async function* layout(
       }
     }
   }
+  context.collector?.setBox(id, detected)
   context.onNodeDetected?.({
     ...detected,
     type,

@@ -62,7 +62,23 @@ export function jsx(
 }
 
 export const jsxs = jsx
-export const jsxDEV = jsx
+/**
+ * Like `jsx()`, and keeps where the element is created, which `inspect()`
+ * reports problems with.
+ */
+export function jsxDEV(
+  type: string | FC<any>,
+  props: Record<string, unknown>,
+  key?: JSXKey | undefined | null,
+  _isStaticChildren?: boolean,
+  source?: { fileName: string; lineNumber: number; columnNumber?: number }
+): JSXElement {
+  // An undefined key is a key that isn't given, unlike in `jsx()`.
+  const element = key === undefined ? jsx(type, props) : jsx(type, props, key)
+  // Enumerable, so it's kept when Satori copies the element.
+  if (source?.fileName) (element as any).__source = source
+  return element
+}
 
 // HACK: Symbol used internally by React.
 export const Fragment = Symbol.for('react.fragment')
