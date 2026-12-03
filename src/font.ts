@@ -567,6 +567,22 @@ export default class FontLoader {
     this.addFonts(fontOptions)
   }
 
+  /** The families of the loaded fonts, without the ones of languages. */
+  getFamilies(): string[] {
+    return [...this.fonts.keys()]
+      .filter((key) => key.endsWith('_unknown'))
+      .map((key) => key.slice(0, -'_unknown'.length))
+  }
+
+  /** Whether a font of the family is loaded, for any language. */
+  hasFamily(family: string): boolean {
+    const prefix = family.toLowerCase() + '_'
+    for (const key of this.fonts.keys()) {
+      if (key.startsWith(prefix)) return true
+    }
+    return false
+  }
+
   // Get font by name and weight.
   private get({
     name,

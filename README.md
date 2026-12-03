@@ -753,6 +753,61 @@ const svg = await satori(
 
 Colors in gradients are converted either way. SVG interpolates gradients in sRGB, so Satori adds stops to gradients that are interpolated in another color space: those with a color space like `linear-gradient(in oklch, red, blue)`, and those in Oklab by default because they have colors from `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`, `color-mix()` or relative colors.
 
+### Checking Images
+
+Most problems of images don't fail the render: text is cut off, overflows its box, or is drawn with another font, and that's only visible in the image. `inspect()` renders like `satori()`, and returns the problems it finds with the elements they're about, and the layout as text, so that tests and agents can find them without looking at the image:
+
+```jsx
+import { inspect } from 'satori'
+
+const report = await inspect(<Card title={longestTitle} />, {
+  width: 1200,
+  height: 630,
+  fonts,
+  checks: { preset: 'og' },
+})
+
+report.svg // The image, like `satori()` returns it.
+report.problems // [{ rule, severity, message, hint, element: { path, text, source, box } }]
+console.log(String(report))
+// Satori found 1 error and 0 warnings in the 1200×630 image:
+//
+// ✗ text-clipped: div.card > h1 "Introducing Satori" at og.tsx:12:7
+//   Up to 38px of the text is cut off by div.card, which has overflow: hidden.
+//   Box: 80,120 1040×152.
+//   Shorten the text, make it smaller, let it wrap, or give its container more room.
+console.log(report.outline()) // One element per line, with its box.
+```
+
+`check()` takes the same options, and throws a `CheckError` that lists every problem if there are errors, or also warnings with `strict: true`, e.g. in tests. Invalid declarations are reported as problems instead of failing the render.
+
+| Rule | Severity | Problem |
+| --- | --- | --- |
+| `invalid-style` | error | A declaration that Satori doesn't support, which it ignores. |
+| `missing-glyph` | error | Characters that no font has, which are drawn as boxes. |
+| `text-clipped` | error | Text that's cut off by an ancestor that clips it, or by the edges of the image. |
+| `offscreen` | error | An element with content that's entirely outside of the image. |
+| `font-fallback` | warning | A family of `font-family` that isn't loaded, generic families aside, so another font is used. |
+| `text-overflow` | warning | Text that goes outside of its element without being cut off. |
+| `text-truncated` | warning | Text that `line-clamp` or `text-overflow` cuts off. |
+| `text-overlap` | warning | Text of an element on top of the text of another one. |
+| `collapsed` | warning | An image, SVG or text that's laid out 0px wide or high. |
+| `low-contrast` | warning | Text below the contrast of WCAG AA with its background, 4.5:1, or 3:1 for text of 24px, or 18.66px and bold. It's an error below 1.5:1. |
+| `small-text` | warning | Text smaller than `checks.minFontSize`. |
+| `outside-safe-area` | warning | Text within `checks.safeArea` of the edges of the image. |
+| `image-size` | warning | An image that isn't `checks.size`. |
+
+The `og` preset is for Open Graph images: they're expected to be 1200×630, with text of at least 24px and 48px from the edges, as sites show them at about half their size and some crop them. `checks.rules` changes the severity of rules or turns them off, e.g. `{ rules: { 'low-contrast': 'error' } }`.
+
+These differences apply:
+
+1. Contrast is only checked when the background is known: a color of the element, its ancestors or the canvas, without background images, transparency or other elements behind the text.
+2. Boxes in elements with transforms, clip paths or masks aren't known, so their text isn't checked for clipping, overflow or overlap. Neither is text that isn't visible, such as text for screen readers in a box of 1px.
+3. Text is checked when it's drawn as paths, the default. With `embedFont: false`, only invalid styles and boxes are checked.
+4. Sources are known with the JSX dev runtime, e.g. `"jsx": "react-jsxdev"` in `tsconfig.json`, of Satori or of React before React 19.
+
+The [Satori skill](./skills/satori/SKILL.md) teaches agents to build images with these checks. Install it with `npx skills add vercel/satori --skill satori`, or point agents to `node_modules/satori/skills/satori/SKILL.md`.
+
 ### Debug
 
 To draw the bounding box for debugging, you can pass `debug: true` as an option:
