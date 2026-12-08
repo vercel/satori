@@ -4,9 +4,8 @@
  * because build machines, like Vercel's, don't always have `curl`, `tar` or
  * `patch`.
  *
- * Cargo, and so Turborepo, can't load the workspace until these exist, so the
- * `package.json` scripts run this before `turbo`. Builds of `layout.wasm` run
- * it again, so that they always use the current patches.
+ * Run by every build of `layout.wasm` from source, so that it always uses the
+ * current patches. Cargo can't load the workspace until these exist.
  */
 
 import { applyPatch, parsePatch } from 'diff'
