@@ -232,7 +232,8 @@ const ARROW = element('svg', {
  */
 export function getSelectContent(
   props: Record<string, any>,
-  style: Record<string, any>
+  style: Record<string, any>,
+  font?: FontLoader
 ): ReactElement[] {
   const rows = getSelectRows(props)
   const line = { whiteSpace: 'pre', overflow: 'hidden' }
@@ -289,6 +290,23 @@ export function getSelectContent(
     style.appearance ?? style.WebkitAppearance ?? 'auto'
   ).toLowerCase()
   const hasArrow = appearance !== 'none'
+  // Like in Chrome, the drop-down is as wide as the widest option, rounded up
+  // to pixels.
+  let optionsWidth: number | undefined
+  if (font && options.length) {
+    const fontSize = style.fontSize as number
+    const engine = font.getEngine(fontSize, 'normal', style, undefined)
+    const letterSpacing = (style.letterSpacing as number) || 0
+    optionsWidth = Math.ceil(
+      Math.max(
+        ...options.map(
+          (option) =>
+            engine.measure(option.label, { fontSize, letterSpacing }) +
+            (option.grouped ? 1.1 * fontSize : 0)
+        )
+      )
+    )
+  }
   return [
     element('::select', {
       style: {
@@ -304,6 +322,9 @@ export function getSelectContent(
             flexDirection: 'column',
             flexGrow: 1,
             flexShrink: 1,
+            ...(optionsWidth !== undefined
+              ? { flexBasis: `${optionsWidth}px` }
+              : undefined),
             minWidth: 0,
             overflow: 'hidden',
           },

@@ -63,6 +63,71 @@ describe('stylesheets', () => {
     )
   })
 
+  it('should resolve var() in content', async () => {
+    // Like the `before:` and `after:` variants of Tailwind CSS.
+    await expectSame(
+      `@property --tw-content { syntax: "*"; inherits: false; initial-value: ""; }
+      .a::after { content: var(--tw-content); display: block; width: 20px; height: 4px; background: red }
+      .b { --label: "B" }
+      .b::before { content: var(--label) " " attr(data-x) }
+      .c::before { content: var(--missing) }`,
+      <>
+        <div className='a'>A</div>
+        <div className='b' data-x='x'>
+          b
+        </div>
+        <div className='c'>C</div>
+      </>,
+      <>
+        <div>
+          A
+          <div style={{ width: 20, height: 4, background: 'red' }} />
+        </div>
+        <div>
+          <span>B x</span>b
+        </div>
+        <div>C</div>
+      </>
+    )
+  })
+
+  it('should match the state of form controls by their attributes', async () => {
+    await expectSame(
+      `button:disabled, input:disabled { color: red }
+      button:enabled { color: blue }
+      input:checked + span { color: green }
+      input:required { color: purple }
+      input:optional { color: orange }
+      input:read-only { color: gray }
+      input:placeholder-shown { color: pink }
+      fieldset:disabled button { color: brown }`,
+      <>
+        <button disabled>A</button>
+        <button>B</button>
+        <input type='checkbox' checked />
+        <span>C</span>
+        <input required value='x' readOnly />
+        <input placeholder='Name' />
+        <fieldset disabled>
+          <button>D</button>
+        </fieldset>
+      </>,
+      <>
+        <button disabled style={{ color: 'red' }}>
+          A
+        </button>
+        <button style={{ color: 'blue' }}>B</button>
+        <input type='checkbox' checked style={{ color: 'orange' }} />
+        <span style={{ color: 'green' }}>C</span>
+        <input required value='x' readOnly style={{ color: 'gray' }} />
+        <input placeholder='Name' style={{ color: 'pink' }} />
+        <fieldset disabled>
+          <button style={{ color: 'brown' }}>D</button>
+        </fieldset>
+      </>
+    )
+  })
+
   it('should match combinators', async () => {
     await expectSame(
       `.list > span { color: red }

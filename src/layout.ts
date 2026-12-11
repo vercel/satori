@@ -8,6 +8,7 @@ import {
   buildXMLString,
   normalizeChildren,
   hasDangerouslySetInnerHTMLProp,
+  snapToDevicePixels,
 } from './utils.js'
 import { LayoutNode } from './layout-engine/index.js'
 import { getStickyOffset } from './sticky-position.js'
@@ -26,6 +27,7 @@ import {
   type Counters,
 } from './list-marker.js'
 import { SVGNodeToImage, serializeSVGFilter } from './handler/preprocess.js'
+import { parseFontWeight } from './handler/svg-text.js'
 import { svgTransformToCSS } from './parser/svg-transform.js'
 import computeStyle from './handler/compute.js'
 import FontLoader from './font.js'
@@ -182,6 +184,12 @@ export interface LayoutContext {
   paintBounds?: PaintBounds
   /** The SVG `<filter>` elements of the document, by their `id`. */
   svgFilters?: Map<string, ReactElement>
+  /**
+   * The background color of the canvas, which the root `<html>` element, or
+   * its `<body>` child, propagates to it like in browsers. It's set to
+   * `pending` by `<html>` without a background, for `<body>`.
+   */
+  canvas?: { background?: string; pending?: boolean }
   /**
    * Collects the layers of the stacking context the element is in. The root
    * element has none, and establishes the root stacking context.
@@ -391,6 +399,30 @@ export default async function* layout(
     context.pointScaleFactor,
     context.listDepth
   )
+  // Like in browsers, the root element establishes an independent formatting
+  // context, so the margins of its children don't collapse through it.
+  if (context.formattingContext === 'root' && node.style.display === 'block') {
+    node.style.display = 'flow-root'
+  }
+
+  // The background of the root `<html>` element, or else of its `<body>`,
+  // covers the canvas instead, see `satori()`.
+  const canvas = context.canvas
+  if (
+    canvas &&
+    ((type === 'html' && context.formattingContext === 'root') ||
+      (type === 'body' && canvas.pending))
+  ) {
+    const color = computedStyle.backgroundColor as string | undefined
+    const hasColor = !!color && !isTransparent(color)
+    if (hasColor && !computedStyle.backgroundImage) {
+      canvas.background = color
+      delete computedStyle.backgroundColor
+    }
+    canvas.pending =
+      type === 'html' && !hasColor && !computedStyle.backgroundImage
+  }
+
   // For the `ch` unit of descendants and of later properties, in the font of
   // the element.
   const chRatio = font.getChRatio(computedStyle as any)
@@ -400,7 +432,8 @@ export default async function* layout(
   // Inputs show their value or placeholder instead of children, and selects
   // their options.
   if (type === 'input') children = getInputContent(props, computedStyle, font)
-  else if (type === 'select') children = getSelectContent(props, computedStyle)
+  else if (type === 'select')
+    children = getSelectContent(props, computedStyle, font)
 
   // Counters are changed in tree order, by elements that are displayed.
   const countersHidden =
@@ -825,6 +858,8 @@ export default async function* layout(
       fixedElements: context.fixedElements,
       paintBounds: context.paintBounds,
       svgFilters: context.svgFilters,
+      // Only the `<body>` child of the root element can propagate it.
+      canvas: type === 'html' && canvas?.pending ? canvas : undefined,
       counters: context.counters,
       countersHidden,
       listDepth:
@@ -1029,6 +1064,12 @@ export default async function* layout(
       shadowExtent
     )
   const isBoxCulled = isCulled({ left, top, width, height })
+  // With a layout finer than pixels, boxes are drawn at whole pixels like in
+  // browsers, but their content isn't moved, see `snapToPixels()`.
+  const paintBox = snapToPixels(
+    { left, top, width, height },
+    context.pointScaleFactor
+  )
 
   // Generate the rendered markup for the current node.
   if ((type === 'img' || isReplaced || type === 'svg') && isBoxCulled) {
@@ -1040,10 +1081,7 @@ export default async function* layout(
     baseRenderResult = await rect(
       {
         id,
-        left,
-        top,
-        width,
-        height,
+        ...paintBox,
         src,
         isInheritingTransform,
         debug,
@@ -1061,11 +1099,29 @@ export default async function* layout(
     for (const key in computedStyle) {
       if (key.startsWith('--')) variables[key] = String(computedStyle[key])
     }
+    // Text in the SVG inherits the font of the element, and is drawn with
+    // the fonts of Satori.
     const src = await SVGNodeToImage(
       element,
       currentColor,
       context.convertColors,
-      variables
+      variables,
+      {
+        font,
+        locale: newLocale,
+        style: {
+          fontFamily: ([] as string[]).concat(
+            computedStyle.fontFamily as string | string[]
+          ),
+          fontSize: computedStyle.fontSize as number,
+          fontWeight: parseFontWeight(computedStyle.fontWeight),
+          fontStyle: String(computedStyle.fontStyle ?? 'normal'),
+          letterSpacing: (computedStyle.letterSpacing as number) || 0,
+          textAnchor: 'start',
+          dominantBaseline: 'auto',
+          fill: 'black',
+        },
+      }
     )
     // Like in browsers, the viewBox is fitted in the box by the
     // `preserveAspectRatio` of the SVG, which the image applies to it.
@@ -1074,10 +1130,7 @@ export default async function* layout(
     baseRenderResult = await rect(
       {
         id,
-        left,
-        top,
-        width,
-        height,
+        ...paintBox,
         src,
         svgAspectRatio:
           typeof aspectRatio === 'string' && aspectRatio.trim()
@@ -1097,6 +1150,8 @@ export default async function* layout(
     drawn.shapes = false
     for (const [index, fragment] of inlineBox.fragments.entries()) {
       const fragmentStyle = { ...computedStyle }
+      // The fragments are clipped by the text of the whole box.
+      fragmentStyle._backgroundClipTextId = id
       if (!fragment.first) {
         fragmentStyle.borderLeftWidth = 0
         fragmentStyle.paddingLeft = 0
@@ -1109,7 +1164,10 @@ export default async function* layout(
         fragmentStyle.borderTopRightRadius = 0
         fragmentStyle.borderBottomRightRadius = 0
       }
-      const fragmentBox = fragmentRect(inlineBox, fragment, left, top)
+      const fragmentBox = snapToPixels(
+        fragmentRect(inlineBox, fragment, left, top),
+        context.pointScaleFactor
+      )
       if (isCulled(fragmentBox)) continue
       const fragmentDrawn = { shapes: true }
       baseRenderResult += await rect(
@@ -1130,10 +1188,7 @@ export default async function* layout(
     baseRenderResult = await rect(
       {
         id,
-        left,
-        top,
-        width,
-        height,
+        ...paintBox,
         isInheritingTransform,
         debug,
         opacity: rectOpacity,
@@ -1185,10 +1240,7 @@ export default async function* layout(
         getOutlineExtent(computedStyle) + cullMargin
       ))
       ? ''
-      : outline(
-          { id, left, top, width, height, isInheritingTransform },
-          computedStyle
-        )
+      : outline({ id, ...paintBox, isInheritingTransform }, computedStyle)
 
   // An extra pass to generate the special background-clip shape collected from
   // children.
@@ -1366,4 +1418,34 @@ export default async function* layout(
     return ''
   }
   return result
+}
+
+/** Whether a computed color is fully transparent. */
+function isTransparent(color: string) {
+  const value = color.trim().toLowerCase()
+  return (
+    value === 'transparent' ||
+    /^rgba\([^)]*[,/]\s*0(\.0*)?\s*\)$/.test(value) ||
+    /^#([0-9a-f]{3}0|[0-9a-f]{6}00)$/.test(value)
+  )
+}
+
+/**
+ * The box that is drawn for a box of the layout, which is finer than device
+ * pixels: like in browsers, its edges are at device pixels so that they're
+ * sharp, see `toLayoutScale()`.
+ */
+function snapToPixels<
+  T extends { left: number; top: number; width: number; height: number }
+>(box: T, pointScaleFactor = 1): T {
+  if (pointScaleFactor === 0) return box
+  const left = snapToDevicePixels(box.left, pointScaleFactor)
+  const top = snapToDevicePixels(box.top, pointScaleFactor)
+  return {
+    ...box,
+    left,
+    top,
+    width: snapToDevicePixels(box.left + box.width, pointScaleFactor) - left,
+    height: snapToDevicePixels(box.top + box.height, pointScaleFactor) - top,
+  }
 }

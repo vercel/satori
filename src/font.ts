@@ -244,6 +244,8 @@ export type FontEngine = {
   /** The ascent and descent of the content area, without the leading. */
   ascent: (s?: string) => number
   descent: (s?: string) => number
+  /** The x-height of the first font, or half the font size without it. */
+  xHeight: () => number
   measure: (
     s: string,
     style: {
@@ -920,12 +922,19 @@ export default class FontLoader {
 
     const height = (resolvedFont: opentype.Font, useOS2Table = false) => {
       if ('string' === typeof lineHeight && 'normal' === lineHeight) {
+        // Like in Chrome, the ascent, descent and line gap of the font are
+        // rounded to pixels.
         const _lineGap =
-          (useOS2Table ? resolvedFont.tables?.os2?.sTypoLineGap : 0) || 0
+          (useOS2Table
+            ? resolvedFont.tables?.os2?.sTypoLineGap
+            : resolvedFont.tables?.hhea?.lineGap) || 0
         return (
-          ascender(resolvedFont, useOS2Table) -
-          descender(resolvedFont, useOS2Table) +
-          (_lineGap / resolvedFont.unitsPerEm) * fontSize
+          Math.round(ascender(resolvedFont, useOS2Table)) +
+          Math.round(-descender(resolvedFont, useOS2Table)) +
+          Math.max(
+            0,
+            Math.round((_lineGap / resolvedFont.unitsPerEm) * fontSize)
+          )
         )
       } else if ('number' === typeof lineHeight) {
         return fontSize * lineHeight
@@ -1018,6 +1027,12 @@ export default class FontLoader {
         ascender(typeof s === 'undefined' ? fonts[0] : resolveFont(s)),
       descent: (s?: string) =>
         -descender(typeof s === 'undefined' ? fonts[0] : resolveFont(s)),
+      xHeight: () => {
+        const xHeight = fonts[0]?.tables?.os2?.sxHeight
+        return xHeight
+          ? (xHeight / fonts[0].unitsPerEm) * fontSize
+          : fontSize / 2
+      },
       measure: (
         s: string,
         style: {

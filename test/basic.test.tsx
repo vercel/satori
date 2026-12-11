@@ -257,12 +257,13 @@ describe('Basic', () => {
     }
     const [exact, half, whole] = await Promise.all([0, 2, 1].map(sizes))
     for (const key of ['flex', 'block']) {
-      // Without rounding, text is as wide as it is.
-      expect(exact[key][0]).toBeLessThan(whole[key][0])
-      expect(whole[key][0]).toBe(Math.ceil(exact[key][0]))
-      expect(half[key][0]).toBe(Math.ceil(exact[key][0] * 2) / 2)
+      // Like in browsers, layouts are rounded to 1/64 px, finer than device
+      // pixels, and text is as wide as it is without rounding.
+      expect(half[key]).toEqual(whole[key])
+      expect(whole[key][0] * 64).toBe(Math.ceil(whole[key][0] * 64))
+      expect(Math.abs(exact[key][0] - whole[key][0])).toBeLessThan(1 / 32)
       // It still fits in one line.
-      expect(exact[key][1]).toBe(whole[key][1])
+      expect(Math.round(exact[key][1])).toBe(Math.round(whole[key][1]))
     }
 
     // Layouts that aren't rounded are less precise, which made text that
