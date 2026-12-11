@@ -56,6 +56,13 @@ import {
   buildLongShadows,
   parseLongShadow,
 } from '../geometry/long-shadow.js'
+import {
+  TEXT_PATH,
+  TEXT_PATH_SIDE,
+  TEXT_PATH_START,
+  parseTextPathShape,
+  setOnPath,
+} from '../geometry/text-path.js'
 
 const skippedWordWhenFindingMissingFont = new Set([Tab])
 
@@ -929,7 +936,8 @@ export default async function* buildTextNodes(
   const lineBounds =
     inheritedStyle._alwaysDrawn ||
     parentStyle.textShadowOffset ||
-    parentStyle[LONG_SHADOW]
+    parentStyle[LONG_SHADOW] ||
+    parentStyle[TEXT_PATH]
       ? undefined
       : paintBounds
   const lineMargin =
@@ -1340,6 +1348,48 @@ export default async function* buildTextNodes(
     !getTextStrokeAttributes(parentStyle).stroke
       ? textOpacity
       : undefined
+
+  // `--satori-text-path`, a Satori extension, sets the glyphs along a curve.
+  const textPathValue = parentStyle[TEXT_PATH]
+  if (textPathValue && (mergedPath || mergedBoldPath)) {
+    // The element's border box, the reference box of `clip-path` shapes.
+    const box = {
+      left: x,
+      top: y,
+      width: parent.layout.width,
+      height: parent.layout.height,
+    }
+    const curve = parseTextPathShape(
+      String(textPathValue),
+      box,
+      fontSize,
+      parentStyle as Record<string, string | number>
+    )
+    if (curve) {
+      const lineBaselines: number[] = []
+      for (const layout of wordPositionInLayout) {
+        if (layout && lineBaselines[layout.line] === undefined) {
+          lineBaselines[layout.line] = top + layout.y + baselines[layout.line]
+        }
+      }
+      const options = {
+        curve,
+        start: String(parentStyle[TEXT_PATH_START] ?? '0'),
+        side: String(parentStyle[TEXT_PATH_SIDE] ?? 'left'),
+        anchorX:
+          align === 'center'
+            ? left + containerWidth / 2
+            : align === 'right'
+            ? left + containerWidth
+            : left,
+        baselines: lineBaselines.filter((b) => b !== undefined),
+        fontSize,
+        style: parentStyle as Record<string, string | number>,
+      }
+      mergedPath = setOnPath(mergedPath, options)
+      mergedBoldPath = setOnPath(mergedBoldPath, options)
+    }
+  }
 
   // Embed the font as path.
   if (mergedPath || mergedBoldPath) {

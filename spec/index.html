@@ -60,7 +60,7 @@
 <p class="subtitle">Editor's draft · properties and functions that Satori supports beyond CSS</p>
 
 <h2 id="abstract">Abstract</h2>
-<p>Satori renders HTML and CSS to SVG. Because its output is SVG, it can draw effects that SVG supports and CSS doesn't express, such as print grain, halftone screens, gradient maps and motion blur. Because it draws text as glyph outlines and boxes as paths, it can also change their geometry, for long shadows and warps. This document specifies those extensions: their syntax, their meaning, and how Satori draws them.</p>
+<p>Satori renders HTML and CSS to SVG. Because its output is SVG, it can draw effects that SVG supports and CSS doesn't express, such as print grain, halftone screens, gradient maps and motion blur. Because it draws text as glyph outlines and boxes as paths, it can also change their geometry, for long shadows, warps and text on a path. This document specifies those extensions: their syntax, their meaning, and how Satori draws them.</p>
 <p>Everything not listed here follows the CSS specifications. This document is the reference for the extensions; when the implementation and this document disagree, one of them has a bug.</p>
 
 <nav>
@@ -82,10 +82,10 @@
   </li>
   <li><a href="#long-shadow">Long shadows</a></li>
   <li><a href="#warp">Warping</a></li>
+  <li><a href="#text-path">Text on a path</a></li>
   <li><a href="#rendering">Rendering notes</a></li>
   <li><a href="#planned">Planned extensions</a>
     <ol>
-      <li><a href="#planned-text-path">Text on a path</a></li>
       <li><a href="#planned-type">Type</a></li>
       <li><a href="#planned-composition">Composition</a></li>
       <li><a href="#planned-filters">Filter functions</a></li>
@@ -279,7 +279,44 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
 </div>
 <p class="note">Fills keep their shape: a gradient or pattern isn't bent with the shape it fills, and raster images, inline SVG and text drawn as <code>&lt;text&gt;</code> (with <code>embedFont: false</code>) aren't warped. Images are planned, warped with <code>feDisplacementMap</code> and a displacement map computed from the warp.</p>
 
-<h2 id="rendering">5. Rendering notes</h2>
+<h2 id="text-path">5. Text on a path</h2>
+
+<h3 id="text-path-property">5.1. <code><dfn data-property="text-path">--satori-text-path</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>none | circle() | ellipse() | path()</code></td></tr>
+  <tr><th>Initial</th><td><code>none</code></td></tr>
+  <tr><th>Applies to</th><td>the text directly inside the element</td></tr>
+  <tr><th>Inherited</th><td>no</td></tr>
+</table>
+<p>Sets the element's text along a curve, like SVG's <code>&lt;textPath&gt;</code>: each glyph stays rigid, moved to its distance along the curve and turned to the curve's direction there. Unlike <code>--satori-warp</code>, the letters aren't bent. That's the look of stamps, badges and seals.</p>
+<p>The shapes take the arguments of <code>clip-path</code>'s, relative to the element's border box: <code>circle(&lt;radius&gt;? [at &lt;position&gt;]?)</code>, <code>ellipse([&lt;radius&gt; &lt;radius&gt;]? [at &lt;position&gt;]?)</code> (radii are lengths, percentages, <code>closest-side</code> or <code>farthest-side</code>; the center defaults to the middle), and <code>path("…")</code> with SVG path data in pixels from the box's top left corner. A circle or ellipse starts at the top and runs clockwise, and text that runs past its end wraps around to the start. A path is open: text past its ends continues straight along its first or last direction.</p>
+<p>The text is laid out as usual, then each line is set along the curve. The first line's baseline lies on the curve, with the glyphs standing to the left of its direction (outside a circle, which runs clockwise). Each following line is set on a parallel curve, as far from the first as it was below it, so lines keep their spacing in a bend. Along each line, the point given by <code>text-align</code> (the start, the middle or the end of the line) is placed at <code>--satori-text-path-start</code>, and every glyph keeps its distance from it, so letter spacing, word spacing and kerning apply along the curve. A glyph is its outline's parts that overlap horizontally, such as the dot of an "i" with its stem; it's turned around its horizontal middle.</p>
+
+<h3 id="text-path-start">5.2. <code><dfn data-property="text-path-start">--satori-text-path-start</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>&lt;length-percentage&gt;</code></td></tr>
+  <tr><th>Initial</th><td><code>0</code></td></tr>
+  <tr><th>Inherited</th><td>no</td></tr>
+</table>
+<p>Where along the curve the text is anchored: a distance from the curve's start, or a percentage of its length. <code>50%</code> centers centered text on a path; <code>0</code> centers it at the top of a circle.</p>
+
+<h3 id="text-path-side">5.3. <code><dfn data-property="text-path-side">--satori-text-path-side</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>left | right</code></td></tr>
+  <tr><th>Initial</th><td><code>left</code></td></tr>
+  <tr><th>Inherited</th><td>no</td></tr>
+</table>
+<p><code>right</code> runs the curve backwards, like <code>side="right"</code> on SVG's <code>&lt;textPath&gt;</code>. On a circle the text then reads anticlockwise, standing inside it, which keeps text along the bottom of a seal upright.</p>
+<div class="examples">
+  <figure><img data-subject="seal" data-css="--satori-text-path: circle(62px)" src="images/text-path-circle.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: circle(62px)</code></figcaption></figure>
+  <figure><img data-subject="seal" data-css="--satori-text-path: circle(76px); --satori-text-path-side: right; --satori-text-path-start: 50%" src="images/text-path-side.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: circle(76px); --satori-text-path-side: right; --satori-text-path-start: 50%</code></figcaption></figure>
+  <figure><img data-subject="caption" data-css="--satori-text-path: path('M 30 170 Q 180 10 330 170'); --satori-text-path-start: 50%" src="images/text-path-arc.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: path('M 30 170 Q 180 10 330 170'); --satori-text-path-start: 50%</code></figcaption></figure>
+  <figure><img data-subject="caption" data-css="--satori-text-path: path('M 10 125 C 80 70 140 70 180 105 S 280 140 350 85'); --satori-text-path-start: 50%" src="images/text-path-wave.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: path('M 10 125 C 80 70 140 70 180 105 S 280 140 350 85'); --satori-text-path-start: 50%</code></figcaption></figure>
+  <figure><img data-subject="caption" data-css="--satori-text-path: path('M 30 170 Q 180 10 330 170'); --satori-text-path-start: 50%; --satori-long-shadow: 90px 45deg #9c2a1b" src="images/text-path-long-shadow.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: path('M 30 170 Q 180 10 330 170'); --satori-text-path-start: 50%; --satori-long-shadow: 90px 45deg #9c2a1b</code></figcaption></figure>
+</div>
+<p class="note">Text mixed with inline elements, text decorations and <code>background-clip: text</code> aren't set along the curve yet, and text drawn as <code>&lt;text&gt;</code> (with <code>embedFont: false</code>) isn't moved. Long shadows are cast from the glyphs where they're set, as in the last example.</p>
+
+<h2 id="rendering">6. Rendering notes</h2>
 <p>Each filter function compiles to SVG filter primitives, within the filter region Satori already computes for <code>filter</code>. Functions that draw outside the element, such as blurs, the chromatic spread and dilation, grow that region by how far they reach.</p>
 <ul>
   <li><code>--satori-noise()</code>: <code>feTurbulence</code> (fractal noise), <code>feBlend</code> in overlay mode, <code>feComposite</code>.</li>
@@ -291,21 +328,13 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <li><code>--satori-posterize()</code>: discrete <code>feComponentTransfer</code>.</li>
   <li><code>--satori-threshold()</code>: a steep <code>feColorMatrix</code>.</li>
 </ul>
-<p>Long shadows and warps aren't filters: they compute new paths from the glyph outlines and box paths, so they need no renderer support beyond filling paths.</p>
+<p>Long shadows, warps and text paths aren't filters: they compute new paths from the glyph outlines and box paths, so they need no renderer support beyond filling paths.</p>
 <p>All of these filter primitives are part of SVG 1.1. Satori's tests check every function in librsvg, and the output renders the same in browsers and in resvg.</p>
 
-<h2 id="planned">6. Planned extensions</h2>
+<h2 id="planned">7. Planned extensions</h2>
 <p class="warning">The extensions in this section are proposals. They're listed so the naming stays consistent; the syntax may change before they're implemented.</p>
 
-<h3 id="planned-text-path">6.1. Text on a path: <code>--satori-text-path</code></h3>
-<p>Sets the text of an element along a curve, each glyph kept rigid and turned to the curve's direction, like SVG's <code>&lt;textPath&gt;</code>. Unlike <code>--satori-warp</code>, the letters aren't bent. That's the look of stamps, badges and seals.</p>
-<table class="def">
-  <tr><th>Syntax</th><td><code>--satori-text-path: none | circle() | ellipse() | path("…")</code>, with <code>--satori-text-path-start: &lt;length-percentage&gt;</code> and <code>--satori-text-path-side: left | right</code></td></tr>
-</table>
-<p>The basic shapes take the same arguments as in <code>clip-path</code>, relative to the element's box. Satori places each glyph at its offset along the curve, so the text stays glyph outlines, and alignment and letter spacing apply along the curve.</p>
-<pre><code>.seal { --satori-text-path: circle(42%); --satori-text-path-start: 25%; }</code></pre>
-
-<h3 id="planned-type">6.2. Type</h3>
+<h3 id="planned-type">7.1. Type</h3>
 <ul>
   <li><strong>Fitting text:</strong> the standard <a href="https://drafts.csswg.org/css-text-5/#text-fit">CSS <code>text-fit</code></a>, not an extension.</li>
   <li><strong>Trimming text:</strong> the standard <code>text-box-trim</code> and <code>text-box-edge</code>, so huge type sits flush with an edge.</li>
@@ -315,14 +344,14 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <li><strong>Extrusion:</strong> <code>--satori-extrude: &lt;length&gt; &lt;angle&gt;</code> and <code>--satori-extrude-fill</code>, three-dimensional sides from the same sweep as long shadows, with each side face filled by its own color or pattern.</li>
 </ul>
 
-<h3 id="planned-composition">6.3. Composition</h3>
+<h3 id="planned-composition">7.2. Composition</h3>
 <ul>
   <li><strong>Repetition:</strong> <code>--satori-repeat: &lt;integer&gt; &lt;length&gt; &lt;length&gt; fade?</code>, copies of an element stepped by an offset, for echoes and rhythms.</li>
   <li><strong>Knockout:</strong> <code>--satori-knockout: text</code>, text that cuts through its own element's background to what's behind; and <code>mask-image: --satori-element(#id)</code>, another element, such as a text, as a mask.</li>
   <li><strong>Patterns:</strong> <code>background-image: --satori-pattern(&lt;shape&gt; &lt;size&gt; &lt;angle&gt;? &lt;color&gt;#)</code>, for dots, crosses, triangles, checks and stripes beyond what repeating gradients can draw.</li>
 </ul>
 
-<h3 id="planned-filters">6.4. Filter functions</h3>
+<h3 id="planned-filters">7.3. Filter functions</h3>
 <ul>
   <li><strong>Rough edges:</strong> <code>--satori-roughen(&lt;length&gt; &lt;number&gt;?)</code>, edges displaced by noise for ink bleed, letterpress and hand-cut shapes (<code>feTurbulence</code> with <code>feDisplacementMap</code>).</li>
   <li><strong>Misregistration:</strong> <code>--satori-misregister(&lt;length&gt; &lt;angle&gt;?)</code>, color separations printed slightly off, as in risograph and screen printing.</li>

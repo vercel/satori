@@ -7,6 +7,11 @@ import satori from '../src/index.js'
 import { SATORI_FILTER_FUNCTIONS } from '../src/parser/backdrop-filter.js'
 import { LONG_SHADOW } from '../src/geometry/long-shadow.js'
 import { WARP } from '../src/geometry/warp.js'
+import {
+  TEXT_PATH,
+  TEXT_PATH_SIDE,
+  TEXT_PATH_START,
+} from '../src/geometry/text-path.js'
 
 // spec/index.html specifies every Satori extension. It marks each implemented
 // filter function with `<dfn data-function="name">`, and its example images
@@ -180,6 +185,66 @@ const SUBJECTS: Record<string, (style: Record<string, string>) => JSX.Element> =
         </div>
       </div>
     ),
+    // A round badge with a line of text, for text on a circle.
+    seal: (style) => (
+      <div
+        style={{
+          display: 'flex',
+          width: 360,
+          height: 200,
+          background: '#1d3557',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            width: 180,
+            height: 180,
+            borderRadius: 90,
+            border: '3px solid #f1faee',
+            color: '#f1faee',
+            fontSize: 17,
+            fontWeight: 700,
+            letterSpacing: 3,
+            textAlign: 'center',
+            whiteSpace: 'nowrap',
+            ...style,
+          }}
+        >
+          SATORI · VECTOR TYPE · EST. 2022 ·
+        </div>
+      </div>
+    ),
+    // A line of text across the image, for text on a path.
+    caption: (style) => (
+      <div
+        style={{
+          display: 'flex',
+          width: 360,
+          height: 200,
+          background: '#e5462f',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'center',
+            width: 360,
+            height: 200,
+            color: '#fff4e0',
+            fontSize: 44,
+            fontWeight: 700,
+            textAlign: 'center',
+            whiteSpace: 'nowrap',
+            ...style,
+          }}
+        >
+          Hello, curves
+        </div>
+      </div>
+    ),
   }
 
 describe('spec', () => {
@@ -194,7 +259,9 @@ describe('spec', () => {
     const specified = [...spec.matchAll(/<dfn data-property="([a-z-]+)">/g)]
       .map((match) => `--satori-${match[1]}`)
       .sort()
-    expect(specified).toEqual([LONG_SHADOW, WARP].sort())
+    expect(specified).toEqual(
+      [LONG_SHADOW, WARP, TEXT_PATH, TEXT_PATH_START, TEXT_PATH_SIDE].sort()
+    )
   })
 
   it('should name every extension with the --satori- prefix', () => {

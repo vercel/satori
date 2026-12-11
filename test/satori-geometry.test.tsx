@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { toImage } from './utils.js'
 import satori from '../src/index.js'
 
-// The Satori extensions that change shapes: --satori-long-shadow and
-// --satori-warp (spec/index.html).
+// The Satori extensions that change shapes: --satori-long-shadow,
+// --satori-warp and --satori-text-path (spec/index.html).
 const fonts = ['Regular', 'Bold'].map((style) => ({
   name: 'Roboto',
   data: readFileSync(
@@ -232,5 +232,173 @@ describe('--satori-warp', () => {
     await expect(
       satori(banner('curl(2)'), { width: 300, height: 160, fonts })
     ).rejects.toThrow('curl()')
+  })
+})
+
+describe('--satori-text-path', () => {
+  const seal = (style: Record<string, string | number>, text: string) => (
+    <div
+      style={{
+        display: 'flex',
+        width: 240,
+        height: 240,
+        background: '#1d3557',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          width: 200,
+          height: 200,
+          fontSize: 20,
+          fontWeight: 700,
+          color: '#f1faee',
+          whiteSpace: 'nowrap',
+          ...style,
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  )
+  const arc = (
+    style: Record<string, string | number>,
+    text = 'Hello curves'
+  ) => (
+    <div
+      style={{
+        display: 'flex',
+        width: 300,
+        height: 160,
+        background: '#e5462f',
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          width: 300,
+          height: 160,
+          fontSize: 40,
+          fontWeight: 700,
+          color: '#fff4e0',
+          textAlign: 'center',
+          justifyContent: 'center',
+          '--satori-text-path': 'path("M 20 140 Q 150 -20 280 140")',
+          '--satori-text-path-start': '50%',
+          ...style,
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  )
+
+  it('should set text around a circle, centered at the top', async () => {
+    expect(
+      await render(
+        seal(
+          {
+            letterSpacing: 4,
+            textAlign: 'center',
+            '--satori-text-path': 'circle(85px)',
+          },
+          'SATORI · VECTOR TYPE · 2026 ·'
+        ),
+        'text-path-circle',
+        240,
+        240
+      )
+    ).toMatchImageSnapshot()
+  })
+
+  it('should run the other way with side: right', async () => {
+    expect(
+      await render(
+        seal(
+          {
+            textAlign: 'center',
+            '--satori-text-path': 'circle(85px)',
+            '--satori-text-path-side': 'right',
+            '--satori-text-path-start': '50%',
+          },
+          'BOTTOM TEXT'
+        ),
+        'text-path-side',
+        240,
+        240
+      )
+    ).toMatchImageSnapshot()
+  })
+
+  it('should set text along an ellipse from the top', async () => {
+    expect(
+      await render(
+        seal(
+          {
+            fontWeight: 400,
+            fontSize: 16,
+            '--satori-text-path': 'ellipse(farthest-side 70px)',
+          },
+          'Around the ellipse, starting at the top'
+        ),
+        'text-path-ellipse',
+        240,
+        240
+      )
+    ).toMatchImageSnapshot()
+  })
+
+  it('should set text along a path relative to the element', async () => {
+    expect(
+      await render(arc({ whiteSpace: 'nowrap' }), 'text-path-path')
+    ).toMatchImageSnapshot()
+  })
+
+  it('should keep the lines of wrapped text apart', async () => {
+    expect(
+      await render(
+        arc({ fontSize: 28, width: 200 }, 'Two lines of curved text'),
+        'text-path-lines'
+      )
+    ).toMatchImageSnapshot()
+  })
+
+  it('should cast long shadows from the glyphs on the path', async () => {
+    expect(
+      await render(
+        arc({
+          whiteSpace: 'nowrap',
+          '--satori-long-shadow': '80px 45deg #9c2a1b',
+        }),
+        'text-path-long-shadow'
+      )
+    ).toMatchImageSnapshot()
+  })
+
+  it("shouldn't be inherited", async () => {
+    const element = (style: Record<string, string>) => (
+      <div style={{ display: 'flex', width: 200, height: 80, ...style }}>
+        <div style={{ display: 'flex', fontSize: 20 }}>Straight</div>
+      </div>
+    )
+    const svg = await satori(
+      element({ '--satori-text-path': 'path("M0 40 Q100 0 200 40")' }),
+      { width: 200, height: 80, fonts }
+    )
+    expect(svg).toBe(
+      await satori(element({}), { width: 200, height: 80, fonts })
+    )
+  })
+
+  it('should reject invalid values', async () => {
+    const options = { width: 300, height: 160, fonts }
+    await expect(
+      satori(arc({ '--satori-text-path': 'polygon(0 0, 10px 10px)' }), options)
+    ).rejects.toThrow('polygon()')
+    await expect(
+      satori(arc({ '--satori-text-path': 'circle(nope)' }), options)
+    ).rejects.toThrow('--satori-text-path')
   })
 })

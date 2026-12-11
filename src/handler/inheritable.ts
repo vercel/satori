@@ -2,7 +2,12 @@ import { SerializedStyle } from './expand.js'
 import { getLonghands } from './shorthands.js'
 
 /** Satori extensions (spec/index.html) that aren't inherited. */
-const NOT_INHERITED_EXTENSIONS = new Set(['--satori-warp'])
+const NOT_INHERITED_EXTENSIONS = new Set([
+  '--satori-warp',
+  '--satori-text-path',
+  '--satori-text-path-start',
+  '--satori-text-path-side',
+])
 
 const list = new Set([
   'color',
