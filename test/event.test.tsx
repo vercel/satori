@@ -49,17 +49,17 @@ describe('Event', () => {
           "textContent": "Hello",
           "top": 0,
           "type": "div",
-          "width": 37,
+          "width": 36.78125,
         },
         {
           "height": 50,
           "key": null,
-          "left": 37,
+          "left": 36.78125,
           "props": {},
           "textContent": "World",
           "top": 0,
           "type": "div",
-          "width": 42,
+          "width": 41.40625,
         },
       ]
     `)

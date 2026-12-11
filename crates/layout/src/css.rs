@@ -16,7 +16,8 @@
 //!
 //! Other at-rules are dropped. Nested group rules have declarations too.
 //!
-//! The value of `content` is `"none"`, `"normal"`, or a list of strings,
+//! The value of `content` is `"none"`, `"normal"`, its text if it has
+//! `var()`, which is parsed after it's resolved, or a list of strings,
 //! `["attr",name,fallback]`, `["counter",name,separator,style]`, where the
 //! separator of `counter()` is `null`, `["quote",keyword]` and `["url",url]`.
 //!
@@ -186,12 +187,25 @@ impl<'i> DeclarationParser<'i> for Rules {
         _start: &ParserState,
     ) -> Result<String> {
         if name.eq_ignore_ascii_case("content") {
-            let (value, important) = content(input)?;
-            return Ok(format!(
-                "[\"content\",{},{}]",
-                value,
-                if important { 1 } else { 0 }
-            ));
+            let state = input.state();
+            match content(input) {
+                Ok((value, important)) => {
+                    return Ok(format!(
+                        "[\"content\",{},{}]",
+                        value,
+                        if important { 1 } else { 0 }
+                    ))
+                }
+                // With `var()`, the value is parsed after it's resolved, so
+                // it's kept as text like the values of other properties.
+                Err(error) => {
+                    input.reset(&state);
+                    if !rest(input).to_ascii_lowercase().contains("var(") {
+                        return Err(error);
+                    }
+                    input.reset(&state);
+                }
+            }
         }
         let custom = name.starts_with("--");
         let start = input.position();

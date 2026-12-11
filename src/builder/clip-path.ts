@@ -42,9 +42,17 @@ export function buildClipPath(
       {
         id: genClipPathId(v.id),
         'clip-path': v.currentClipPath,
-        transform: `translate(${v.left}, ${v.top})`,
       },
-      buildXMLString(type, rest)
+      buildXMLString(type, {
+        ...rest,
+        // The shape is in the coordinates of the element, which are
+        // transformed with it. The transform is on the shape, as renderers
+        // like librsvg would also apply one of the clip path to the clip
+        // paths of the ancestors.
+        transform: `${v.matrix ? v.matrix + ' ' : ''}translate(${v.left}, ${
+          v.top
+        })`,
+      })
     )
   }
   return ''

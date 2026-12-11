@@ -189,6 +189,12 @@ export class Browser {
     this.socket.close()
     this.process.kill()
     await new Promise((resolve) => this.process.once('exit', resolve))
-    rmSync(this.profile, { recursive: true, force: true })
+    // Chrome's helper processes can still be writing to the profile.
+    rmSync(this.profile, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    })
   }
 }

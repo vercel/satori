@@ -16,6 +16,25 @@ describe('List', () => {
   let fonts
   initFonts((f) => (fonts = f))
 
+  it('should draw markers in the font families of style sheets', async () => {
+    const errors: string[] = []
+    await satori(
+      <div>
+        <style>{'ul { font-family: google sans, arial, sans-serif }'}</style>
+        <ul>
+          <li>One</li>
+        </ul>
+      </div>,
+      {
+        width: 100,
+        height: 100,
+        fonts,
+        onStyleError: (error) => errors.push(error.message),
+      }
+    )
+    expect(errors).toEqual([])
+  })
+
   it('should draw markers of lists', async () => {
     const svg = await satori(
       <div style={{ display: 'flex', gap: 10 }}>

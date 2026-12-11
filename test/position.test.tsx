@@ -8,6 +8,44 @@ describe('Position', () => {
   let fonts
   initFonts((f) => (fonts = f))
 
+  it('should use the fallbacks of anchor functions', async () => {
+    const errors: string[] = []
+    const boxes: Record<string, number[]> = {}
+    await satori(
+      <div style={{ display: 'flex', width: 100, height: 100 }}>
+        <div
+          key='size'
+          style={{
+            width: 'anchor-size(inline, min(80px, 100% - 32px))',
+            height: 'calc(anchor-size(--a height, 10px) * 2)',
+          }}
+        />
+        <div
+          key='inset'
+          style={{
+            position: 'absolute',
+            left: 'anchor(--a right, 5%)',
+            top: 'anchor(bottom, anchor(top, 7px))',
+            width: 10,
+            // Without a fallback, it's invalid at computed-value time.
+            height: 'anchor-size(height)',
+          }}
+        />
+      </div>,
+      {
+        width: 100,
+        height: 100,
+        fonts,
+        onStyleError: (error) => errors.push(error.message),
+        onNodeDetected: ({ key, left, top, width, height }) => {
+          if (key) boxes[key] = [left, top, width, height]
+        },
+      }
+    )
+    expect(errors).toEqual([])
+    expect(boxes).toEqual({ size: [0, 0, 68, 20], inset: [5, 7, 10, 0] })
+  })
+
   describe('absolute', () => {
     it('should treat auto insets as unset', async () => {
       const warn = vi.spyOn(console, 'warn')

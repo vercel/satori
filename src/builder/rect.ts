@@ -252,14 +252,17 @@ export default async function rect(
 
   const { backgroundClip } = style
 
-  const currentClipPath =
+  const inheritedClipPath =
     backgroundClip === 'text'
-      ? `url(#satori_bct-${id})`
+      ? `url(#satori_bct-${style._backgroundClipTextId ?? id})`
       : clipPathId
       ? `url(#${clipPathId})`
-      : style.clipPath
-      ? genClipPath(id)
       : undefined
+  // The element's own `clip-path` is clipped by the ones of its ancestors.
+  const currentClipPath =
+    backgroundClip !== 'text' && style.clipPath && style.clipPath !== 'none'
+      ? genClipPath(id)
+      : inheritedClipPath
 
   // The element's own clip path is only clipped by the ones of its ancestors,
   // and must not reference itself.
@@ -272,8 +275,7 @@ export default async function rect(
       path,
       id,
       matrix,
-      currentClipPath:
-        backgroundClip === 'text' || clipPathId ? currentClipPath : undefined,
+      currentClipPath: inheritedClipPath,
       src,
     },
     style as Record<string, number>,

@@ -175,4 +175,39 @@ describe('clipPath', () => {
     }
     expect(await toImage(svg, 100)).toMatchImageSnapshot()
   })
+
+  it('should support math functions in polygons', async () => {
+    const render = (clipPath: string) =>
+      satori(
+        <div
+          style={{ width: 100, height: 100, background: 'red', clipPath }}
+        />,
+        { width: 100, height: 100, fonts }
+      )
+    expect(
+      await render(
+        'polygon(0 0, 100% 0, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0 100%)'
+      )
+    ).toBe(await render('polygon(0 0, 100% 0, 100% 80px, 80px 100%, 0 100%)'))
+  })
+
+  it('should clip with clip-path in elements that clip their content', async () => {
+    const svg = await satori(
+      <div
+        style={{ display: 'flex', width: 100, height: 100, overflow: 'hidden' }}
+      >
+        <div
+          style={{
+            width: 100,
+            height: 100,
+            background: 'red',
+            transform: 'rotate(90deg)',
+            clipPath: 'polygon(0 0, 100% 0, 0 100%)',
+          }}
+        />
+      </div>,
+      { width: 100, height: 100, fonts }
+    )
+    expect(await toImage(svg, 100)).toMatchImageSnapshot()
+  })
 })

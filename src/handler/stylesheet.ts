@@ -8,8 +8,9 @@
 import type { ReactElement, ReactNode } from 'react'
 
 import type { LayoutEngine } from '../layout-engine/index.js'
-import { isReactElement, normalizeChildren } from '../utils.js'
+import { createLRU, isReactElement, normalizeChildren } from '../utils.js'
 import { PLACEHOLDER_PROP } from '../form-control.js'
+import { resolveVariables } from './variables.js'
 
 // The JSON from `crates/layout/src/css.rs`.
 type Combinator = ' ' | '>' | '+' | '~'
@@ -68,6 +69,8 @@ interface InitialValues {
 
 /** What the styles of the rebuilt tree depend on, see `rebuild()`. */
 interface RebuildContext {
+  /** For `content` with `var()`, see `generateContent()`. */
+  engine?: LayoutEngine
   invalid: Set<Declaration>
   initial?: InitialValues
   /** For container units, see `resolveContainerUnits()`. */
@@ -131,6 +134,8 @@ interface Node {
   >
   /** The custom properties it declares, see `cascade()`. */
   custom?: Set<string>
+  /** Its style from the stylesheets, see `cascade()`. */
+  style?: Record<string, unknown>
 }
 
 interface Container {
@@ -165,9 +170,18 @@ const PSEUDO_CLASSES = new Set([
   'any-link',
   '-webkit-any-link',
   'defined',
-  'read-only',
   // These never match, since there are no shadow trees.
   'host',
+  // These match by the attributes of form controls, see `matchesFormState()`.
+  'checked',
+  'default',
+  'disabled',
+  'enabled',
+  'required',
+  'optional',
+  'read-write',
+  'read-only',
+  'placeholder-shown',
   // These never match, since elements aren't interactive.
   'hover',
   'active',
@@ -177,21 +191,13 @@ const PSEUDO_CLASSES = new Set([
   'visited',
   'target',
   'target-within',
-  'checked',
   'indeterminate',
-  'default',
-  'disabled',
-  'enabled',
-  'required',
-  'optional',
   'valid',
   'invalid',
   'user-valid',
   'user-invalid',
   'in-range',
   'out-of-range',
-  'read-write',
-  'placeholder-shown',
   'autofill',
   '-webkit-autofill',
   'playing',
@@ -282,6 +288,7 @@ export async function applyStyleSheets(
     : new Set<Declaration>()
 
   const children = rebuild(root, roots, {
+    engine,
     invalid,
     initial,
     units: state.containerUnits ? { sizes, viewport } : undefined,
@@ -756,7 +763,10 @@ function generateContent(
   pseudo: 'before' | 'after'
 ) {
   const style = cascade(node, context, pseudo)
-  const content = style?.content
+  let content = style?.content
+  if (typeof content === 'string' && context.engine && /var\(/i.test(content)) {
+    content = resolveContent(content, node, style!, context.engine)
+  }
   if (!Array.isArray(content)) return
   delete style.content
   const children = (content as ContentPart[]).map((part) => {
@@ -779,6 +789,51 @@ function generateContent(
   })
   return element('::' + pseudo, { style, children })
 }
+
+/**
+ * Parses `content` with `var()`, after resolving it with the custom
+ * properties of the pseudo-element and the ones it inherits. Registered
+ * properties that aren't inherited have their initial values on elements
+ * that declare them, see `initialValuesFor()`, so the nearest one is used.
+ */
+function resolveContent(
+  value: string,
+  node: Node,
+  style: Record<string, unknown>,
+  engine: LayoutEngine
+): ContentPart[] | undefined {
+  const variables: Record<string, string> = {}
+  const add = (source: Record<string, unknown> | undefined) => {
+    for (const name in source) {
+      if (name.startsWith('--') && !(name in variables)) {
+        variables[name] = String(source[name])
+      }
+    }
+  }
+  add(style)
+  for (let ancestor: Node | null = node; ancestor; ancestor = ancestor.parent) {
+    add(ancestor.style)
+  }
+  const resolved = resolveVariables(value, variables)
+  if (typeof resolved !== 'string' || /var\(/i.test(resolved)) return
+  let cached = resolvedContents.get(resolved)
+  if (cached === undefined) {
+    // Parsed like a declaration of a stylesheet.
+    try {
+      const [rule] = JSON.parse(engine.parseCSS(`a{content:${resolved}}`))
+      const declaration = (rule as RawRule)?.b?.[0] as Declaration | undefined
+      // `none` and `normal` are keywords, without content.
+      cached = Array.isArray(declaration?.[1]) ? declaration![1] : null
+    } catch {
+      cached = null
+    }
+    resolvedContents.set(resolved, cached)
+  }
+  return cached ?? undefined
+}
+
+/** The parsed values of resolved `content`, which are often the same. */
+const resolvedContents = createLRU<ContentPart[] | null>(100)
 
 /** Converts a property name to the camel case of inline styles. */
 function toPropertyName(name: string) {
@@ -921,7 +976,10 @@ function cascade(
     ? initialValuesFor(pseudo ? node : node.parent, initial)
     : []
   if (!normal.length && !important.length && !values.length) {
-    if (!pseudo) node.custom = getCustomProperties(node.props.style)
+    if (!pseudo) {
+      node.custom = getCustomProperties(node.props.style)
+      node.style = node.props.style
+    }
     return
   }
 
@@ -961,6 +1019,7 @@ function cascade(
   for (const [name, value] of values) {
     if (!(name in style)) style[name] = value
   }
+  if (!pseudo) node.style = style
   if (units) resolveContainerUnits(style, pseudo ? node : node.parent, units)
   return style
 }
@@ -1309,11 +1368,132 @@ function matchesPseudoClass(simple: Simple, node: Node): boolean {
     case 'lang':
       return simple[2].some((range: string) => matchesLang(node.lang, range))
     case 'defined':
-    case 'read-only':
       return true
+    case 'checked':
+    case 'default':
+    case 'disabled':
+    case 'enabled':
+    case 'required':
+    case 'optional':
+    case 'read-write':
+    case 'read-only':
+    case 'placeholder-shown':
+      return matchesFormState(name, node)
     default:
       return false
   }
+}
+
+/** The elements that can be disabled. */
+const DISABLEABLE = new Set([
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'optgroup',
+  'option',
+  'fieldset',
+])
+
+/** The types of inputs that have text, which can be edited and required. */
+const TEXT_INPUT_TYPES = new Set([
+  'text',
+  'search',
+  'url',
+  'tel',
+  'email',
+  'password',
+  'number',
+  'date',
+  'month',
+  'week',
+  'time',
+  'datetime-local',
+])
+
+/** Whether a boolean attribute is set, e.g. `disabled=""` or `disabled`. */
+function hasFlag(node: Node, ...names: string[]) {
+  return names.some((name) => {
+    const value = node.props[name]
+    return value !== undefined && value !== null && value !== false
+  })
+}
+
+/**
+ * Whether an element is disabled: by its attribute, or as an option of a
+ * disabled group, or in a disabled fieldset but not in its first legend.
+ */
+function isDisabled(node: Node): boolean {
+  if (!DISABLEABLE.has(node.type)) return false
+  if (hasFlag(node, 'disabled')) return true
+  if (node.type === 'option' && node.parent?.type === 'optgroup') {
+    return hasFlag(node.parent, 'disabled')
+  }
+  let child = node
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (parent.type === 'fieldset' && hasFlag(parent, 'disabled')) {
+      const legend = parent.children.find((c) => c.type === 'legend')
+      if (child !== legend) return true
+    }
+    child = parent
+  }
+  return false
+}
+
+/**
+ * The pseudo-classes of the state of form controls, which only depends on
+ * their attributes since they aren't interactive.
+ */
+function matchesFormState(name: string, node: Node): boolean {
+  const type = String(node.props.type ?? 'text').toLowerCase()
+  const isInput = node.type === 'input'
+  const isText =
+    node.type === 'textarea' || (isInput && TEXT_INPUT_TYPES.has(type))
+  const isToggle = isInput && (type === 'checkbox' || type === 'radio')
+  switch (name) {
+    case 'checked':
+    case 'default':
+      return (
+        (isToggle && hasFlag(node, 'checked', 'defaultChecked')) ||
+        (node.type === 'option' && hasFlag(node, 'selected'))
+      )
+    case 'disabled':
+      return isDisabled(node)
+    case 'enabled':
+      return DISABLEABLE.has(node.type) && !isDisabled(node)
+    case 'required':
+    case 'optional': {
+      const canRequire =
+        node.type === 'select' ||
+        node.type === 'textarea' ||
+        (isInput && type !== 'hidden' && type !== 'button')
+      if (!canRequire) return false
+      return hasFlag(node, 'required') === (name === 'required')
+    }
+    case 'read-write':
+    case 'read-only': {
+      const editable =
+        (isText &&
+          !hasFlag(node, 'readOnly', 'readonly') &&
+          !isDisabled(node)) ||
+        [node.props.contentEditable, node.props.contenteditable].some(
+          (value) => value === true || value === '' || value === 'true'
+        )
+      return editable === (name === 'read-write')
+    }
+    case 'placeholder-shown': {
+      if (!isText) return false
+      const placeholder = node.props.placeholder
+      const value = node.props.value ?? node.props.defaultValue
+      return (
+        placeholder !== undefined &&
+        placeholder !== null &&
+        String(placeholder) !== '' &&
+        (value === undefined || value === null || String(value) === '')
+      )
+    }
+  }
+  return false
 }
 
 /** Matches a relative selector of `:has()`, anchored at the element. */
