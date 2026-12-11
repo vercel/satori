@@ -369,6 +369,7 @@ describe('Font', () => {
       // TrueType font decoded from WOFF2.
       const engine = await getLayoutEngine()
       const sfnt = engine.decodeWoff2(new Uint8Array(variable))!
+        .buffer as ArrayBuffer
       for (const compress of [true, false]) {
         const woff = Buffer.from(toWoff(sfnt, compress))
         expect(woff.subarray(0, 4).toString()).toBe('wOFF')

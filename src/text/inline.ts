@@ -21,6 +21,11 @@ import {
   buildXMLString,
   lengthToNumber,
   roundUpToLayout,
+  pickBalancedLimit,
+  MAX_BALANCED_LINES,
+  snapToDevicePixels,
+  roundToLayout,
+  toLayoutScale,
   segment as segmentText,
   splitByBreakOpportunities,
   splitImages,
@@ -738,6 +743,8 @@ export class Paragraph {
     ) {
       return result
     }
+    // Like in Chrome, only short paragraphs are balanced.
+    if (count > MAX_BALANCED_LINES) return result
     // The narrowest lines that don't make the paragraph longer, still aligned
     // in the available width.
     let low = 0
@@ -748,7 +755,16 @@ export class Paragraph {
       if (this.lines.length > count) low = limit
       else high = limit
     }
-    return this.breakLines(width, exclusions, false, high)
+    // Like Chrome, the lines are as even as possible: of the breaks between
+    // that and the available width, the ones with the least squared space
+    // left at the ends of the lines.
+    const limit = pickBalancedLimit(high, width, (candidate) => {
+      this.breakLines(width, exclusions, false, candidate)
+      return this.lines.length === count
+        ? this.lines.map((line) => line.width - line.trailing)
+        : undefined
+    })
+    return this.breakLines(width, exclusions, false, limit)
   }
 
   /**
@@ -840,8 +856,15 @@ export class Paragraph {
 
     // Line heights include the strut of the container.
     const strut = this.engine(this.style)
-    const strutAscent = Math.round(strut.baseline(STRUT))
-    const strutDescent = Math.round(strut.height(STRUT)) - strutAscent
+    const strutAscent = roundToLayout(
+      strut.baseline(STRUT),
+      toLayoutScale(this.env.pointScaleFactor)
+    )
+    const strutDescent =
+      roundToLayout(
+        strut.height(STRUT),
+        toLayoutScale(this.env.pointScaleFactor)
+      ) - strutAscent
     // `start` and `end` follow `direction`. Lines with inline boxes or atomic
     // inlines are aligned, but their content isn't reordered with `rtl` yet.
     const textAlign = resolveTextAlign(
@@ -893,8 +916,15 @@ export class Paragraph {
           const { item } = segment
           if (item.kind === 'text' && segment.text) {
             const { engine, shift } = this.runState(item.run)
-            const a = Math.round(engine.baseline(segment.text))
-            const d = Math.round(engine.height(segment.text)) - a
+            const a = roundToLayout(
+              engine.baseline(segment.text),
+              toLayoutScale(this.env.pointScaleFactor)
+            )
+            const d =
+              roundToLayout(
+                engine.height(segment.text),
+                toLayoutScale(this.env.pointScaleFactor)
+              ) - a
             ascent = Math.max(ascent, a + shift)
             descent = Math.max(descent, d - shift)
           } else if (item.kind === 'atomic') {
@@ -1086,7 +1116,11 @@ export class Paragraph {
     const first = this.lines[0]
     const last = this.lines[this.lines.length - 1]
     return {
-      width: roundUpToLayout(measuredWidth, this.env.pointScaleFactor, 1e-3),
+      width: roundUpToLayout(
+        measuredWidth,
+        toLayoutScale(this.env.pointScaleFactor),
+        1e-3
+      ),
       height,
       firstBaseline: first ? first.top + first.baseline : undefined,
       lastBaseline: last ? last.top + last.baseline : undefined,
@@ -1404,7 +1438,7 @@ export class Paragraph {
             {
               fontSize,
               left: pieceX,
-              top: baseline,
+              top: snapToDevicePixels(baseline, this.env.pointScaleFactor),
               letterSpacing,
               wordSpacing,
               fontFeatureSettings,

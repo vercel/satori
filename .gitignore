@@ -19,7 +19,14 @@ playground/.webgl-libs
 # yoga.wasm
 
 # Rust build output
-crates/layout/target
+/target
+# - Patched crates from `scripts/vendor-layout-crates.mjs`
+# - `wasm-bindgen-cli` from `scripts/install-wasm-bindgen.mjs`
+/vendor
+
+# Built by `pnpm build:wasm`
+/layout.wasm
+/crates/layout/pkg
 
 # The images of `pnpm fidelity`
 test/fidelity/output/

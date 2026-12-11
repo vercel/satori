@@ -194,4 +194,28 @@ describe('backgroundClip', () => {
     )
     expect(await toImage(svg, 300)).toMatchImageSnapshot()
   })
+
+  it('should clip the backgrounds of inline elements to their text', async () => {
+    const svg = await satori(
+      <div style={{ display: 'block', fontSize: 20 }}>
+        42ms{' '}
+        <span
+          style={{
+            backgroundImage: 'linear-gradient(to right, blue, red)',
+            backgroundClip: 'text',
+            color: 'transparent',
+          }}
+        >
+          FULL TURBO
+        </span>
+      </div>,
+      { width: 200, height: 40, fonts }
+    )
+    // Every clip path that the backgrounds use is defined.
+    const used = [...svg.matchAll(/url\(#(satori_bct-[^)]+)\)/g)].map(
+      (m) => m[1]
+    )
+    expect(used.length).toBeGreaterThan(0)
+    for (const id of used) expect(svg).toContain(`id="${id}"`)
+  })
 })

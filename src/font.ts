@@ -4,13 +4,9 @@
 import opentype from '@shuding/opentype.js'
 import { inflateSync } from 'fflate'
 import { Locale, locales, isValidLocale } from './language.js'
-import {
-  getGlyphPath,
-  shapeText,
-  parseFontFeatureSettings,
-  type ShapedGlyph,
-} from './harfbuzz.js'
+import { shapeText, type ShapedGlyph, type ShapingFont } from './shaping.js'
 import { segment } from './utils.js'
+import type { LayoutEngine } from './layout-engine/index.js'
 
 const MAX_SHAPED_RUN_CACHE_ENTRIES = 256
 
@@ -27,7 +23,7 @@ function isWhitespace(char: string): boolean {
  *
  * Whitespace characters are kept with the preceding segment's font when
  * possible. This ensures proper spacing within text runs and prevents
- * HarfBuzz from shaping whitespace separately (which can cause spacing issues).
+ * the shaper from shaping whitespace separately (which can cause spacing issues).
  */
 function splitByFont(
   content: string,
@@ -151,7 +147,7 @@ function getVariationAxes(data: ArrayBuffer): VariationAxes | undefined {
   }
 }
 
-/** The commands of SVG path data from HarfBuzz, like the ones of opentype.js. */
+/** The commands of SVG path data, like the ones of opentype.js. */
 function parsePathData(data: string): opentype.Path['commands'] {
   const commands: any[] = []
   for (const [, type, args] of data.matchAll(/([MLCQZ])([^MLCQZ]*)/g)) {
@@ -176,12 +172,22 @@ function parsePathData(data: string): opentype.Path['commands'] {
 
 const variations = new WeakMap<opentype.Font, Map<number, opentype.Font>>()
 
+/** The variable font and weight of each instance from `getVariation()`. */
+const instanceOf = new WeakMap<
+  opentype.Font,
+  { font: opentype.Font; weight: number }
+>()
+
 /**
  * The instance of a variable font at a weight, within its `wght` axis: the
- * font with outlines and advances from HarfBuzz with that weight. The default
- * instance is the font itself.
+ * font with outlines and advances at that weight, from the `ShapingFont` that
+ * `getShapingFont` returns for it. The default instance is the font itself.
  */
-function getVariation(font: opentype.Font, weight: number): opentype.Font {
+function getVariation(
+  font: opentype.Font,
+  weight: number,
+  getShapingFont: (font: opentype.Font) => ShapingFont
+): opentype.Font {
   const axis = (font as any)._axes?.wght as VariationAxes[string] | undefined
   if (!axis) return font
   const value = Math.min(axis[2], Math.max(axis[0], weight))
@@ -192,7 +198,7 @@ function getVariation(font: opentype.Font, weight: number): opentype.Font {
   if (instance) return instance
 
   instance = Object.create(font) as opentype.Font
-  ;(instance as any)._variations = { wght: value }
+  instanceOf.set(instance, { font, weight: value })
   // Bold isn't synthesized for bold instances.
   const { os2 } = font.tables || {}
   instance.tables = {
@@ -209,7 +215,9 @@ function getVariation(font: opentype.Font, weight: number): opentype.Font {
         if (glyph) return glyph
         const original = base.get(index)
         if (!original) return original
-        const commands = parsePathData(getGlyphPath(derived, index))
+        const commands = parsePathData(
+          getShapingFont(derived).glyphPath(index) ?? ''
+        )
         const unitsPerEm = font.unitsPerEm
         glyph = Object.create(original, {
           path: { value: { commands, unitsPerEm } },
@@ -244,7 +252,7 @@ function getVariation(font: opentype.Font, weight: number): opentype.Font {
 }
 
 /**
- * Convert WOFF to raw sfnt (TrueType/OpenType) format for HarfBuzz.
+ * Convert WOFF to raw sfnt (TrueType/OpenType) format for shaping.
  */
 function woffToSfnt(woff: ArrayBuffer): ArrayBuffer {
   const view = new DataView(woff)
@@ -372,6 +380,8 @@ export type FontEngine = {
   /** The ascent and descent of the content area, without the leading. */
   ascent: (s?: string) => number
   descent: (s?: string) => number
+  /** The x-height of the first font, or half the font size without it. */
+  xHeight: () => number
   measure: (
     s: string,
     style: {
@@ -676,21 +686,50 @@ const cachedParsedFont = new WeakMap<
   opentype.Font | null | undefined
 >()
 
+/**
+ * The TrueType or OpenType data of each parsed font, until text is shaped
+ * with it. Fonts are copied into the layout engine's memory to be shaped, so
+ * their `ShapingFont`s are created when they're first used, and freed by
+ * wasm-bindgen's `FinalizationRegistry` when the font is collected.
+ */
+const fontData = new WeakMap<opentype.Font, ArrayBuffer>()
+const shapingFonts = new WeakMap<opentype.Font, ShapingFont>()
+
 export default class FontLoader {
   defaultFont: opentype.Font
   fonts = new Map<string, [opentype.Font, Weight?, FontStyle?][]>()
   // Shaping results are cached on the loader (which persists across renders
   // for the same font configuration) so repeated renders don't re-shape
-  // identical text runs with HarfBuzz.
+  // identical text runs.
   private shapedRunCache = new Map<string, ShapedRun[]>()
-  /** Decodes WOFF2 fonts, see `crates/layout`. */
-  private decodeWoff2?: (data: Uint8Array) => ArrayBuffer | undefined
+  /** Decodes WOFF2 fonts and shapes text, see `crates/layout`. */
+  private engine: Pick<LayoutEngine, 'decodeWoff2' | 'ShapingFont'>
   constructor(
     fontOptions: FontOptions[],
-    decodeWoff2?: (data: Uint8Array) => ArrayBuffer | undefined
+    engine: Pick<LayoutEngine, 'decodeWoff2' | 'ShapingFont'>
   ) {
-    this.decodeWoff2 = decodeWoff2
+    this.engine = engine
     this.addFonts(fontOptions)
+  }
+
+  private getShapingFont(font: opentype.Font): ShapingFont {
+    let shapingFont = shapingFonts.get(font)
+    if (!shapingFont) {
+      // Instances of variable fonts share the data of the font.
+      const instance = instanceOf.get(font)
+      if (instance) {
+        shapingFont = this.getShapingFont(instance.font).withWeight(
+          instance.weight
+        )
+      } else {
+        shapingFont = new this.engine.ShapingFont(
+          new Uint8Array(fontData.get(font))
+        )
+        fontData.delete(font)
+      }
+      shapingFonts.set(font, shapingFont)
+    }
+    return shapingFont
   }
 
   // Get font by name and weight.
@@ -748,7 +787,9 @@ export default class FontLoader {
       }
     }
 
-    return getVariation(matchedFont[0], requested)
+    return getVariation(matchedFont[0], requested, (font) =>
+      this.getShapingFont(font)
+    )
   }
 
   private chRatios = new Map<string, number>()
@@ -842,11 +883,14 @@ export default class FontLoader {
 
         // WOFF2 fonts are decoded into TrueType or OpenType fonts.
         if (isWoff2(arrayBuffer)) {
-          const decoded = this.decodeWoff2?.(new Uint8Array(arrayBuffer))
+          const decoded = this.engine.decodeWoff2(new Uint8Array(arrayBuffer))
           if (!decoded) {
             throw new Error(`Failed to decode the WOFF2 font "${name}".`)
           }
-          arrayBuffer = decoded
+          arrayBuffer = decoded.buffer.slice(
+            decoded.byteOffset,
+            decoded.byteOffset + decoded.byteLength
+          )
         }
 
         font = opentype.parse(
@@ -854,18 +898,19 @@ export default class FontLoader {
           // @ts-ignore
           { lowMemory: true }
         )
-        // Store the raw font data for HarfBuzz (convert WOFF to sfnt if needed)
+
+        // Store the font data for shaping (convert WOFF to sfnt if needed)
         const bytes = new Uint8Array(arrayBuffer)
         const isWoff =
           bytes[0] === 0x77 &&
           bytes[1] === 0x4f &&
           bytes[2] === 0x46 &&
           bytes[3] === 0x46
-        const rawFontData = isWoff ? woffToSfnt(arrayBuffer) : arrayBuffer
-        ;(font as any)._rawFontData = rawFontData
+        const sfnt = isWoff ? woffToSfnt(arrayBuffer) : arrayBuffer
+        fontData.set(font, sfnt)
         // The axes are read from the sfnt data, as the tables of WOFF fonts
         // are compressed.
-        ;(font as any)._axes = getVariationAxes(rawFontData)
+        ;(font as any)._axes = getVariationAxes(sfnt)
 
         // Modify the `charToGlyphIndex` method, so we can know which char is
         // being mapped to which glyph.
@@ -1069,12 +1114,19 @@ export default class FontLoader {
 
     const height = (resolvedFont: opentype.Font, useOS2Table = false) => {
       if ('string' === typeof lineHeight && 'normal' === lineHeight) {
+        // Like in Chrome, the ascent, descent and line gap of the font are
+        // rounded to pixels.
         const _lineGap =
-          (useOS2Table ? resolvedFont.tables?.os2?.sTypoLineGap : 0) || 0
+          (useOS2Table
+            ? resolvedFont.tables?.os2?.sTypoLineGap
+            : resolvedFont.tables?.hhea?.lineGap) || 0
         return (
-          ascender(resolvedFont, useOS2Table) -
-          descender(resolvedFont, useOS2Table) +
-          (_lineGap / resolvedFont.unitsPerEm) * fontSize
+          Math.round(ascender(resolvedFont, useOS2Table)) +
+          Math.round(-descender(resolvedFont, useOS2Table)) +
+          Math.max(
+            0,
+            Math.round((_lineGap / resolvedFont.unitsPerEm) * fontSize)
+          )
         )
       } else if ('number' === typeof lineHeight) {
         return fontSize * lineHeight
@@ -1111,14 +1163,14 @@ export default class FontLoader {
         return cached
       }
 
-      const features = fontFeatureSettings
-        ? parseFontFeatureSettings(fontFeatureSettings)
-        : {}
       const shapedRuns = splitByFont(content, resolveFont).map(
         ([text, font]): ShapedRun => [
           text,
           font,
-          shapeText(font, text, { features, direction }),
+          shapeText(this.getShapingFont(font), text, {
+            features: fontFeatureSettings,
+            direction,
+          }),
         ]
       )
 
@@ -1167,6 +1219,12 @@ export default class FontLoader {
         ascender(typeof s === 'undefined' ? fonts[0] : resolveFont(s)),
       descent: (s?: string) =>
         -descender(typeof s === 'undefined' ? fonts[0] : resolveFont(s)),
+      xHeight: () => {
+        const xHeight = fonts[0]?.tables?.os2?.sxHeight
+        return xHeight
+          ? (xHeight / fonts[0].unitsPerEm) * fontSize
+          : fontSize / 2
+      },
       measure: (
         s: string,
         style: {

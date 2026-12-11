@@ -23,8 +23,7 @@ import {
   type ContainerQueries,
 } from './handler/stylesheet.js'
 import { cache, inflightRequests } from './handler/image.js'
-import { segment } from './utils.js'
-import { initHarfBuzz } from './harfbuzz.js'
+import { buildXMLString, segment, toLayoutScale } from './utils.js'
 import type { PaintBounds } from './culling.js'
 import {
   sizeStaticPositionPlaceholders,
@@ -71,7 +70,7 @@ function getFontLoader(
   let loader = fontLoaderCache.get(key)
 
   if (!loader) {
-    loader = new FontLoader(fonts, (data) => layoutEngine.decodeWoff2(data))
+    loader = new FontLoader(fonts, layoutEngine)
     if (fontLoaderCache.size >= MAX_FONT_LOADERS) {
       const oldestKey = fontLoaderCache.keys().next().value
       if (oldestKey !== undefined) fontLoaderCache.delete(oldestKey)
@@ -116,6 +115,12 @@ export type SatoriOptions = (
    * keep them as they are written. Defaults to `true`.
    */
   convertColors?: boolean
+  /**
+   * The device pixel ratio of the image. The layout is computed at 1/64 px,
+   * and the edges of boxes and the baselines of text are drawn at multiples
+   * of `1 / pointScaleFactor` px, like in browsers. `0` neither rounds the
+   * layout nor snaps what is drawn. Defaults to `1`.
+   */
   pointScaleFactor?: number
 }
 export type { SatoriNode }
@@ -142,8 +147,7 @@ export async function render(
   options: SatoriOptions,
   { replacedElements, projectPlane }: RenderExtensions = {}
 ): Promise<string> {
-  // Initialize the layout and shaping engines together.
-  const [layoutEngine] = await Promise.all([getLayoutEngine(), initHarfBuzz()])
+  const layoutEngine = await getLayoutEngine()
   if (!layoutEngine) {
     throw new Error(
       'Satori is not initialized: expect the layout engine to be loaded, got ' +
@@ -220,7 +224,17 @@ export async function render(
   // What's entirely outside of the image isn't drawn.
   pass.paintBounds.width = pass.root.layout.width
   pass.paintBounds.height = pass.root.layout.height
-  const content = (await pass.handler.next([0, 0])).value as string
+  let content = (await pass.handler.next([0, 0])).value as string
+  if (pass.canvas.background) {
+    content =
+      buildXMLString('rect', {
+        x: 0,
+        y: 0,
+        width: pass.root.layout.width,
+        height: pass.root.layout.height,
+        fill: pass.canvas.background,
+      }) + content
+  }
 
   return svg({
     width: pass.root.layout.width,
@@ -261,6 +275,7 @@ export async function render(
     const fixedElements: FixedElement[] = []
     const containerNodes = new Map<number, LayoutNode>()
     const paintBounds: PaintBounds = { width: 0, height: 0 }
+    const canvas: { background?: string; pending?: boolean } = {}
     const handler = layout(tree, {
       id: 'id',
       parentStyle: {},
@@ -294,6 +309,7 @@ export async function render(
       fixedElements,
       paintBounds,
       svgFilters,
+      canvas,
       floats: { found: false },
       formattingContext: 'root',
       containers: containerNodes,
@@ -301,7 +317,7 @@ export async function render(
         layoutEngine.computeLayout(node, {
           width,
           height,
-          pointScaleFactor: options.pointScaleFactor,
+          pointScaleFactor: toLayoutScale(options.pointScaleFactor),
         }),
       getTwStyles: (tw, style) => {
         const twToStyles = getTw({
@@ -371,7 +387,7 @@ export async function render(
     const layoutOptions = {
       width: definedWidth,
       height: definedHeight,
-      pointScaleFactor: options.pointScaleFactor,
+      pointScaleFactor: toLayoutScale(options.pointScaleFactor),
     }
     layoutEngine.computeLayout(root, layoutOptions)
     // The static position of a fixed element depends on its size.
@@ -379,7 +395,7 @@ export async function render(
       layoutEngine.computeLayout(root, layoutOptions)
     }
 
-    return { root, handler, containerNodes, paintBounds }
+    return { root, handler, containerNodes, paintBounds, canvas }
   }
 }
 

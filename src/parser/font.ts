@@ -4,6 +4,8 @@
  * https://drafts.csswg.org/css-fonts-4/#font-prop
  */
 
+import { MATH_FUNCTION } from './math.js'
+
 const STRETCH = new Set([
   'ultra-condensed',
   'extra-condensed',
@@ -31,7 +33,6 @@ const SIZE_KEYWORDS = new Set([
 
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i
 const LENGTH = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?(?:[a-z]+|%)$/i
-const MATH = /^(?:calc|min|max|clamp)\(/i
 const ANGLE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:deg|grad|rad|turn)$/i
 
 /**
@@ -72,7 +73,7 @@ function isSize(component: string) {
     SIZE_KEYWORDS.has(lower) ||
     LENGTH.test(component) ||
     component === '0' ||
-    MATH.test(component)
+    MATH_FUNCTION.test(component)
   )
 }
 

@@ -1,0 +1,54 @@
+diff -ru a/src/compute/grid/alignment.rs b/src/compute/grid/alignment.rs
+--- a/src/compute/grid/alignment.rs
++++ b/src/compute/grid/alignment.rs
+@@ -95,7 +95,7 @@
+     container_border_box_width: f32,
+     container_border: Rect<f32>,
+     #[cfg(feature = "content_size")] container_is_scroll_container: bool,
+-) -> (Rect<f32>, f32, f32) {
++) -> (Rect<f32>, f32, f32, Option<f32>) {
+     let grid_area_size = Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top };
+ 
+     let style = tree.get_grid_child_style(node);
+@@ -416,7 +416,7 @@
+     #[cfg(not(feature = "content_size"))]
+     let contribution = Rect::ZERO;
+ 
+-    (contribution, y, height)
++    (contribution, y, height, layout_output.baselines.first)
+ }
+ 
+ /// Align and size a grid item along a single axis
+diff -ru a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
+--- a/src/compute/grid/mod.rs
++++ b/src/compute/grid/mod.rs
+@@ -623,7 +623,7 @@
+             },
+         };
+         #[cfg_attr(not(feature = "content_size"), allow(unused_variables))]
+-        let (overflow_contribution, y_position, height) = align_and_position_item(
++        let (overflow_contribution, y_position, height, first_baseline) = align_and_position_item(
+             tree,
+             item.node,
+             index as u32,
+@@ -638,6 +638,11 @@
+         );
+         item.y_position = y_position;
+         item.height = height;
++        // Items that aren't aligned by their baselines still have one, e.g. for
++        // the baseline of the grid container.
++        if item.baseline.is_none() {
++            item.baseline = first_baseline;
++        }
+ 
+         #[cfg(feature = "content_size")]
+         {
+@@ -769,7 +774,7 @@
+ 
+             // TODO: Baseline alignment support for absolutely positioned items (should check if is actually specified)
+             #[cfg_attr(not(feature = "content_size"), allow(unused_variables))]
+-            let (overflow_contribution, _, _) = align_and_position_item(
++            let (overflow_contribution, _, _, _) = align_and_position_item(
+                 tree,
+                 child,
+                 order,

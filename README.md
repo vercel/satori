@@ -511,10 +511,11 @@ Satori uses [Taffy](https://github.com/DioxusLabs/taffy) to lay out Flexbox, Gri
 Note:
 
 1. In 3D transforms, elements in a `preserve-3d` context are drawn back to front by the depth of their centers, and elements that intersect aren't cut where they cross. Perspective is approximated: each element is drawn with the affine transform closest to it around its center, which is exact for elements facing the viewer, such as `translateZ()`. `satori/experimental` [draws perspective exactly](#perspective-experimental).
-2. Percentages in `calc()`, `min()`, `max()` and `clamp()` only work in sizes, margins, paddings, insets, gaps, `flexBasis` and translations. Elsewhere, values with them are ignored.
+2. Percentages in math functions, such as `calc()`, `min()`, `max()`, `clamp()`, `round()`, `mod()`, `rem()`, `abs()` and `sign()`, only work in sizes, margins, paddings, insets, gaps, `flexBasis` and translations. Elsewhere, values with them are ignored.
 3. Properties that aren't listed are ignored, for example `columns`, `writingMode` and `fontStretch`.
 4. Invalid values in inline styles throw an error, which fails the whole render, unless they're ignored with [`onStyleError`](#invalid-styles). Stylesheets drop them instead, see [Stylesheets](#stylesheets).
 5. `inherit` on properties that aren't inherited, e.g. `border: inherit`, sets their initial value instead of the value of the parent.
+6. `anchor()` and `anchor-size()` are their fallback, like in browsers when there's no anchor, as anchor positioning isn't supported.
 
 #### Stylesheets
 
@@ -704,7 +705,7 @@ const svg = await satori(
 
 ### Pixel Grid Rounding
 
-Set `pointScaleFactor` to control how layout values are rounded to the pixel grid: they are rounded to multiples of `1 / pointScaleFactor` px, or not rounded with `0`. It defaults to `1`, and higher values improve rendering precision on high-DPI displays. The width of text is rounded up the same way, so that it fits.
+Like browsers, Satori lays out elements at 1/64 px, and draws the edges of boxes and the baselines of text at device pixels so that they're sharp, while text keeps its horizontal position. Set `pointScaleFactor` to the device pixel ratio of the image: the device pixels are multiples of `1 / pointScaleFactor` px. It defaults to `1`, use `2` for an image that is shown at twice its size on high-DPI displays, and `0` to neither round the layout nor snap what is drawn.
 
 ```jsx
 const svg = await satori(

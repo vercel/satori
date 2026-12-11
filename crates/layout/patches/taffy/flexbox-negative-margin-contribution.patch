@@ -1,0 +1,48 @@
+diff -ru a/src/compute/flexbox.rs b/src/compute/flexbox.rs
+--- a/src/compute/flexbox.rs
++++ b/src/compute/flexbox.rs
+@@ -1460,13 +1460,14 @@
+                             (_, Some(pref), _) => {
+                                 let item_pb_main = item.padding.main_axis_sum(constants.dir)
+                                     + item.border.main_axis_sum(constants.dir);
+-                                let content_main_size =
+-                                    pref.max(item_pb_main) + item.margin.main_axis_sum(constants.dir);
+-                                if constants.is_row {
++                                // The sizes are clamped without the margins, which can be negative.
++                                let content_main_size = pref.max(item_pb_main);
++                                let clamped = if constants.is_row {
+                                     content_main_size.maybe_clamp(style_min, style_max)
+                                 } else {
+                                     content_main_size.max(item.flex_basis).maybe_clamp(style_min, style_max)
+-                                }
++                                };
++                                clamped + item.margin.main_axis_sum(constants.dir)
+                             }
+ 
+                             _ => {
+@@ -1520,8 +1521,8 @@
+                                     .zip(child_known_dimensions.cross(dir))
+                                     .map(|(ratio, cross)| if constants.is_row { cross * ratio } else { cross / ratio });
+ 
+-                                let content_main_size = measured_main_size.maybe_max(transferred_main_size)
+-                                    + item.margin.main_axis_sum(constants.dir);
++                                // The sizes are clamped without the margins, which can be negative.
++                                let content_main_size = measured_main_size.maybe_max(transferred_main_size);
+ 
+                                 // This is somewhat bizarre in that it's asymmetrical depending whether the flex container is a column or a row.
+                                 //
+@@ -1535,11 +1536,12 @@
+                                 //
+                                 // Ultimately, this was not found by reading the spec, but by trial and error fixing tests to align with Webkit/Firefox output.
+                                 // (see the `flex_basis_unconstraint_row` and `flex_basis_uncontraint_column` generated tests which demonstrate this)
+-                                if constants.is_row {
++                                let clamped = if constants.is_row {
+                                     content_main_size.maybe_clamp(style_min, style_max)
+                                 } else {
+                                     content_main_size.max(item.flex_basis).maybe_clamp(style_min, style_max)
+-                                }
++                                };
++                                clamped + item.margin.main_axis_sum(constants.dir)
+                             }
+                         };
+                         item.content_flex_fraction = {

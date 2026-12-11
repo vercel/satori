@@ -137,6 +137,13 @@ function resolveArgument(
   if (MATH_FUNCTION.test(arg)) {
     const math = parseMath(arg, toPixels)
     if (!math) return
+    // Scales can be percentages, like `calc(100% * -1)`, which are of 1, but
+    // can't have lengths: those would add to the result without a basis.
+    if (kind === 'scale' && math.percentage) {
+      return math.type === 'length' && math.evaluate(0) === 0
+        ? math.evaluate(1)
+        : undefined
+    }
     // Percentages are of the element's size.
     if (math.percentage) {
       return kind === 'lengthOrPercentage' ? { calc: math.evaluate } : undefined

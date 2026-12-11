@@ -57,6 +57,38 @@ describe('CSS Variables', () => {
     )
   })
 
+  it('should resolve CSS-wide keywords from variables', async () => {
+    const errors: string[] = []
+    const boxes: Record<string, number[]> = {}
+    await render(
+      <div
+        style={{ display: 'flex', flexDirection: 'column', '--r': 'initial' }}
+      >
+        {/* `unset` replaces the margin of paragraphs. */}
+        <p key='p' style={{ height: 10, margin: 'var(--missing, unset)' }} />
+        <div
+          key='div'
+          style={{
+            height: 10,
+            flex: 'var(--missing, unset)',
+            maxHeight: 'var(--missing, initial)',
+            // `inherit` is the initial value of properties that aren't
+            // inherited.
+            borderTopLeftRadius: 'var(--r, inherit)',
+          }}
+        />
+      </div>,
+      {
+        onStyleError: (error) => errors.push(error.message),
+        onNodeDetected: ({ key, top, height }) => {
+          if (key) boxes[key] = [top, height]
+        },
+      }
+    )
+    expect(errors).toEqual([])
+    expect(boxes).toEqual({ p: [0, 10], div: [10, 10] })
+  })
+
   it('should support empty fallbacks of variables', async () => {
     const box = { display: 'flex', width: 20, height: 20, background: 'red' }
     expect(
