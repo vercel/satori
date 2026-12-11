@@ -27,7 +27,7 @@ export type BackdropFilter =
     }
 
 /**
- * Filter functions that are Satori extensions, prefixed with `-satori-`: print
+ * Filter functions that are Satori extensions, prefixed with `--satori-`: print
  * and photographic effects that SVG filters can draw but CSS has no function
  * for.
  */
@@ -50,6 +50,22 @@ export type SatoriFilter =
   | { type: 'posterize'; levels: number }
   /** Black where lightness is under `level`, white elsewhere. */
   | { type: 'threshold'; level: number }
+
+/**
+ * The Satori filter functions, without their `--satori-` prefix. Each is
+ * specified in `spec/index.html` (a test keeps the two in sync).
+ */
+export const SATORI_FILTER_FUNCTIONS = [
+  'noise',
+  'motion-blur',
+  'gradient-map',
+  'halftone',
+  'chromatic-aberration',
+  'erode',
+  'dilate',
+  'posterize',
+  'threshold',
+] as const
 
 /** A reference to an SVG `<filter>` of the document, by its `id`. */
 export type URLFilter = { type: 'url'; id: string }
@@ -109,9 +125,9 @@ export function parseBackdropFilter(
         : { type: 'blur', value: radii[0] }
     }
 
-    if (name.startsWith('-satori-')) {
+    if (name.startsWith('--satori-')) {
       return parseSatoriFilter(
-        name.slice('-satori-'.length),
+        name.slice('--satori-'.length),
         argument,
         inheritedStyle,
         currentColor,
@@ -169,7 +185,7 @@ function parseSatoriFilter(
   currentColor: string,
   property: string
 ): SatoriFilter {
-  const fn = `-satori-${name}()`
+  const fn = `--satori-${name}()`
   const parts = splitEffects(argument, /\s/).filter(Boolean)
   const length = (part: string | undefined, fallback: number) =>
     part === undefined

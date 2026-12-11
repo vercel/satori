@@ -1,0 +1,285 @@
+import { it, describe, expect } from 'vitest'
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { Resvg } from '@resvg/resvg-js'
+import Sharp from 'sharp'
+import satori from '../src/index.js'
+import { SATORI_FILTER_FUNCTIONS } from '../src/parser/backdrop-filter.js'
+import { LONG_SHADOW } from '../src/geometry/long-shadow.js'
+import { WARP } from '../src/geometry/warp.js'
+
+// spec/index.html specifies every Satori extension. It marks each implemented
+// filter function with `<dfn data-function="name">`, and its example images
+// with `<img data-filter="…" src="images/….jpg">`: the images are rendered by
+// Satori from the filter written there, so they can't drift from the code.
+// `UPDATE_SPEC=1` writes them; otherwise they're compared.
+const SPEC = join(process.cwd(), 'spec')
+const spec = readFileSync(join(SPEC, 'index.html'), 'utf8')
+
+const balloon = `data:image/jpeg;base64,${readFileSync(
+  join(process.cwd(), 'test', 'assets', 'balloon.jpg')
+).toString('base64')}`
+
+// The example subject: a photo, bold type, a disc and a tonal strip on paper,
+// with the filter applied to everything but the paper (or to the paper too).
+const subject = (filter: string, paper = false) => (
+  <div
+    style={{ display: 'flex', width: 360, height: 200, background: '#f4f1ea' }}
+  >
+    <div
+      style={{
+        display: 'flex',
+        width: 360,
+        height: 200,
+        alignItems: 'center',
+        padding: '0 22px',
+        gap: 22,
+        filter: filter || undefined,
+        background: paper ? '#f4f1ea' : undefined,
+      }}
+    >
+      <img
+        src={balloon}
+        width={110}
+        height={150}
+        style={{ objectFit: 'cover' }}
+      />
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 12,
+          flexGrow: 1,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 46,
+            fontWeight: 700,
+            color: '#1b2a6b',
+            lineHeight: 1,
+          }}
+        >
+          Satori
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 28,
+              background: '#e5322b',
+            }}
+          />
+          <div
+            style={{
+              width: 96,
+              height: 28,
+              backgroundImage: 'linear-gradient(90deg, #000, #fff)',
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  </div>
+)
+
+const decode = (value: string) =>
+  value
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+
+const fonts = ['Regular', 'Bold'].map((style) => ({
+  name: 'Roboto',
+  data: readFileSync(
+    join(process.cwd(), 'test', 'assets', `Roboto-${style}.ttf`)
+  ),
+  weight: style === 'Bold' ? (700 as const) : (400 as const),
+  style: 'normal' as const,
+}))
+
+/** CSS declarations ("a: b; --c: d") as a style object, property names camel-cased except custom ones. */
+function declarations(css: string): Record<string, string> {
+  const style: Record<string, string> = {}
+  for (const declaration of css.split(/;(?![^(]*\))/)) {
+    const colon = declaration.indexOf(':')
+    if (colon < 0) continue
+    const name = declaration.slice(0, colon).trim()
+    const key = name.startsWith('--')
+      ? name
+      : name.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
+    style[key] = declaration.slice(colon + 1).trim()
+  }
+  return style
+}
+
+// Subjects for the examples of properties, each given the example's style on
+// the element the property applies to.
+const SUBJECTS: Record<string, (style: Record<string, string>) => JSX.Element> =
+  {
+    // A headline on a colored field, for type effects such as long shadows.
+    headline: (style) => (
+      <div
+        style={{
+          display: 'flex',
+          width: 360,
+          height: 200,
+          background: '#e5462f',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <div
+          style={{ fontSize: 84, fontWeight: 700, color: '#fff4e0', ...style }}
+        >
+          Satori
+        </div>
+      </div>
+    ),
+    // A banner: a rounded, bordered box with a headline and a photo, for warps.
+    banner: (style) => (
+      <div
+        style={{
+          display: 'flex',
+          width: 360,
+          height: 200,
+          background: '#f4f1ea',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 14,
+            padding: '0 18px',
+            width: 290,
+            height: 84,
+            background: '#1b2a6b',
+            border: '4px solid #e5322b',
+            borderRadius: 14,
+            color: '#fff',
+            fontSize: 50,
+            fontWeight: 700,
+            ...style,
+          }}
+        >
+          <div
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              background: '#f4c542',
+            }}
+          />
+          Satori
+        </div>
+      </div>
+    ),
+  }
+
+describe('spec', () => {
+  it('should specify exactly the implemented filter functions', () => {
+    const specified = [...spec.matchAll(/<dfn data-function="([a-z-]+)">/g)]
+      .map((match) => match[1])
+      .sort()
+    expect(specified).toEqual([...SATORI_FILTER_FUNCTIONS].sort())
+  })
+
+  it('should specify exactly the implemented properties', () => {
+    const specified = [...spec.matchAll(/<dfn data-property="([a-z-]+)">/g)]
+      .map((match) => `--satori-${match[1]}`)
+      .sort()
+    expect(specified).toEqual([LONG_SHADOW, WARP].sort())
+  })
+
+  it('should name every extension with the --satori- prefix', () => {
+    // A single dash would be a vendor prefix, which Satori doesn't use.
+    expect(spec).not.toMatch(/(?<![-\w])-satori-/)
+  })
+
+  // An example is an `<img>` of a JPG under images/ with either
+  // `data-filter="…"` (the filter subject, `data-paper` to filter its paper
+  // too, for effects that need an opaque element) or `data-subject="name"` and
+  // `data-css="…"` (declarations for a subject of SUBJECTS).
+  const examples = [
+    ...spec.matchAll(/<img ([^>]*?)src="(images\/[a-z0-9-]+)\.jpg"/g),
+  ]
+    .map((match) => {
+      const attributes = Object.fromEntries(
+        [...match[1].matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map((a) => [
+          a[1],
+          decode(a[2] ?? ''),
+        ])
+      )
+      return {
+        filter: attributes['data-filter'],
+        paper: 'data-paper' in attributes,
+        subject: attributes['data-subject'],
+        css: attributes['data-css'],
+        // The page shows the resvg JPG; the SVG beside it is what's compared.
+        file: `${match[2]}.svg`,
+      }
+    })
+    .filter((e) => e.filter !== undefined || e.subject !== undefined)
+
+  it('should have an example for every filter function', () => {
+    for (const name of SATORI_FILTER_FUNCTIONS) {
+      expect(
+        examples.some((e) => e.filter?.includes(`--satori-${name}(`))
+      ).toBe(true)
+    }
+  })
+
+  for (const { filter, paper, subject: name, css, file } of examples) {
+    it(`should render the example ${file}`, async () => {
+      const element =
+        name !== undefined
+          ? SUBJECTS[name](declarations(css || ''))
+          : subject(filter || '', paper)
+      const svg = await satori(element, {
+        width: 360,
+        height: 200,
+        fonts,
+      })
+      const path = join(SPEC, file)
+      // Each example also as a JPG drawn by resvg at 2x, shown beside the SVG
+      // since renderers differ. Its bytes depend on the platform, so only the
+      // SVG is compared; the JPG has to exist.
+      const jpg = path.replace(/\.svg$/, '.jpg')
+      if (process.env.UPDATE_SPEC) {
+        mkdirSync(join(SPEC, 'images'), { recursive: true })
+        writeFileSync(path, svg)
+        const png = new Resvg(svg, {
+          fitTo: { mode: 'width', value: 720 },
+        })
+          .render()
+          .asPng()
+        writeFileSync(
+          jpg,
+          await Sharp(png)
+            .flatten({ background: '#ffffff' })
+            .jpeg({ quality: 86 })
+            .toBuffer()
+        )
+      } else {
+        expect(
+          existsSync(path),
+          `${file} is missing: run with UPDATE_SPEC=1`
+        ).toBe(true)
+        expect(
+          svg === readFileSync(path, 'utf8'),
+          `${file} is out of date: run with UPDATE_SPEC=1`
+        ).toBe(true)
+        expect(
+          existsSync(jpg),
+          `${file.replace(/\.svg$/, '.jpg')} is missing: run with UPDATE_SPEC=1`
+        ).toBe(true)
+      }
+    })
+  }
+})

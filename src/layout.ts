@@ -71,6 +71,7 @@ import {
   type TransformState,
   default as buildTransform,
 } from './builder/transform.js'
+import { WARP, parseWarp, warpSVG } from './geometry/warp.js'
 import {
   getFixedElementPosition,
   insertFixedNode,
@@ -1272,6 +1273,35 @@ export default async function* layout(
               childrenRenderResult + outlineResult
             )
           : childrenRenderResult + outlineResult)
+
+  // `--satori-warp`, a Satori extension, deforms what the element and its
+  // descendants draw, in the element's coordinates, before its filter.
+  const warpValue = computedStyle[WARP]
+  if (result && warpValue) {
+    const functions = parseWarp(
+      String(warpValue),
+      computedStyle.fontSize as number,
+      computedStyle as Record<string, string | number>
+    )
+    if (functions.length) {
+      const matrix = computedStyle.transform
+        ? buildTransform(
+            { left, top, width, height },
+            computedStyle.transform,
+            isInheritingTransform
+          )
+        : ''
+      const values = matrix?.match(/-?[\d.]+(?:e[-+]?\d+)?/g)?.map(Number)
+      result = warpSVG(
+        result,
+        functions,
+        { left, top, width, height },
+        values && values.length === 6
+          ? (values as [number, number, number, number, number, number])
+          : [1, 0, 0, 1, 0, 0]
+      )
+    }
+  }
 
   // The filter applies to the element and its descendants as a group, then
   // its own clip path clips the filtered result, e.g. the edges of a blur.

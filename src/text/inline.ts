@@ -54,6 +54,11 @@ import {
 import { getFontFeatureSettings } from './font-features.js'
 import buildTextNodes from './index.js'
 import cssColorParse from 'parse-css-color'
+import {
+  LONG_SHADOW,
+  buildLongShadows,
+  parseLongShadow,
+} from '../geometry/long-shadow.js'
 
 export interface InlineEnv {
   font: FontLoader
@@ -1508,6 +1513,22 @@ export class Paragraph {
             )
           : ''
         : ''
+    // `--satori-long-shadow`, a Satori extension, is cast by the glyph
+    // outlines, behind them.
+    const longShadowValue = style[LONG_SHADOW]
+    const longShadow =
+      longShadowValue && (path || boldPath)
+        ? buildLongShadows(
+            path + boldPath,
+            parseLongShadow(
+              String(longShadowValue),
+              fontSize,
+              style as Record<string, string | number>,
+              style.color as string
+            ),
+            id
+          )
+        : ''
     let result =
       buildXMLString(
         'g',
@@ -1515,7 +1536,9 @@ export class Paragraph {
           mask: maskId ? `url(#${maskId})` : undefined,
           'clip-path': clipPathId ? `url(#${clipPathId})` : undefined,
         },
-        shape
+        (longShadow
+          ? buildXMLString('g', { transform: matrix || undefined }, longShadow)
+          : '') + shape
       ) +
       elements +
       decorationShape

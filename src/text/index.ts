@@ -51,6 +51,11 @@ import {
 } from './bidi.js'
 import cssColorParse from 'parse-css-color'
 import { isOutside } from '../culling.js'
+import {
+  LONG_SHADOW,
+  buildLongShadows,
+  parseLongShadow,
+} from '../geometry/long-shadow.js'
 
 const skippedWordWhenFindingMissingFont = new Set([Tab])
 
@@ -922,7 +927,9 @@ export default async function* buildTextNodes(
   // decorations and strokes. Lines are checked as a whole, as words are only
   // drawn together on the same line.
   const lineBounds =
-    inheritedStyle._alwaysDrawn || parentStyle.textShadowOffset
+    inheritedStyle._alwaysDrawn ||
+    parentStyle.textShadowOffset ||
+    parentStyle[LONG_SHADOW]
       ? undefined
       : paintBounds
   const lineMargin =
@@ -1357,16 +1364,38 @@ export default async function* buildTextNodes(
             id
           )
         : ''
-    const p = path
-      ? buildXMLString(
-          'g',
-          {
-            mask: overflowMaskId ? `url(#${overflowMaskId})` : undefined,
-            'clip-path': clipPathId ? `url(#${clipPathId})` : undefined,
-          },
-          path
+    // `--satori-long-shadow`, a Satori extension, is cast by the glyph
+    // outlines, behind them.
+    const longShadowValue = parentStyle[LONG_SHADOW]
+    const longShadow = longShadowValue
+      ? buildLongShadows(
+          mergedPath + mergedBoldPath,
+          parseLongShadow(
+            String(longShadowValue),
+            fontSize,
+            parentStyle as Record<string, string | number>,
+            parentStyle.color as string
+          ),
+          id
         )
       : ''
+    const p =
+      path || longShadow
+        ? buildXMLString(
+            'g',
+            {
+              mask: overflowMaskId ? `url(#${overflowMaskId})` : undefined,
+              'clip-path': clipPathId ? `url(#${clipPathId})` : undefined,
+            },
+            (longShadow
+              ? buildXMLString(
+                  'g',
+                  { transform: matrix ? matrix : undefined },
+                  longShadow
+                )
+              : '') + path
+          )
+        : ''
 
     if (_inheritedBackgroundClipTextPath) {
       backgroundClipDef = buildXMLString('path', {

@@ -61,16 +61,16 @@ describe('Satori filter functions', () => {
 
   const cases: [string, string][] = [
     ['directional blur', 'blur(8px 0)'],
-    ['motion blur at an angle', '-satori-motion-blur(24px 30deg)'],
-    ['noise', '-satori-noise(0.5 1px 3)'],
-    ['a gradient map', '-satori-gradient-map(#1b0a3a, #e5322b, #fff3c4)'],
-    ['a halftone', '-satori-halftone(5px 45deg #111)'],
-    ['a square halftone in a color', '-satori-halftone(6px 0deg #e5322b)'],
-    ['chromatic aberration', 'blur(2px) -satori-chromatic-aberration(5px)'],
-    ['erosion', '-satori-erode(2px)'],
-    ['dilation', '-satori-dilate(3px)'],
-    ['posterization', '-satori-posterize(3)'],
-    ['a threshold', '-satori-threshold(0.5)'],
+    ['motion blur at an angle', '--satori-motion-blur(24px 30deg)'],
+    ['noise', '--satori-noise(0.5 1px 3)'],
+    ['a gradient map', '--satori-gradient-map(#1b0a3a, #e5322b, #fff3c4)'],
+    ['a halftone', '--satori-halftone(5px 45deg #111)'],
+    ['a square halftone in a color', '--satori-halftone(6px 0deg #e5322b)'],
+    ['chromatic aberration', 'blur(2px) --satori-chromatic-aberration(5px)'],
+    ['erosion', '--satori-erode(2px)'],
+    ['dilation', '--satori-dilate(3px)'],
+    ['posterization', '--satori-posterize(3)'],
+    ['a threshold', '--satori-threshold(0.5)'],
   ]
 
   for (const [name, filter] of cases) {
@@ -94,10 +94,10 @@ describe('Satori filter functions', () => {
 
   it('should reject unknown and invalid functions', async () => {
     await expect(
-      satori(subject('-satori-sparkle(2)'), { width: 200, height: 120, fonts })
+      satori(subject('--satori-sparkle(2)'), { width: 200, height: 120, fonts })
     ).rejects.toThrow('Unsupported')
     await expect(
-      satori(subject('-satori-gradient-map(#000)'), {
+      satori(subject('--satori-gradient-map(#000)'), {
         width: 200,
         height: 120,
         fonts,

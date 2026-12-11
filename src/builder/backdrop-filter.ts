@@ -252,7 +252,7 @@ function channelMatrix(channel: number) {
 const round = (value: number, digits = 3) => +value.toFixed(digits)
 
 /**
- * The primitives of a Satori filter function (`-satori-*`, see
+ * The primitives of a Satori filter function (`--satori-*`, see
  * `SatoriFilter`), or `undefined` for standard functions.
  */
 function buildSatoriPrimitives(
