@@ -3,7 +3,9 @@ import cssColorParse from 'parse-css-color'
 import { calcDegree, lengthToNumber, splitEffects } from '../utils.js'
 
 export type BackdropFilter =
-  | { type: 'blur'; value: number }
+  /** `blur(x y)`, a Satori extension, blurs each axis by its own radius. */
+  | { type: 'blur'; value: number; y?: number }
+  | SatoriFilter
   | {
       type:
         | 'brightness'
@@ -23,6 +25,31 @@ export type BackdropFilter =
       blurRadius: number
       color: string
     }
+
+/**
+ * Filter functions that are Satori extensions, prefixed with `-satori-`: print
+ * and photographic effects that SVG filters can draw but CSS has no function
+ * for.
+ */
+export type SatoriFilter =
+  /** Grain: fractal noise of `size`, blended onto the element by `amount`. */
+  | { type: 'noise'; amount: number; size: number; seed: number }
+  /** A blur along a line of `length` at `angle` (degrees, 0 is horizontal). */
+  | { type: 'motion-blur'; length: number; angle: number }
+  /** Lightness mapped to a gradient of colors, from dark to light. */
+  | { type: 'gradient-map'; colors: [number, number, number][] }
+  /**
+   * A dot screen: dots of `color` on a grid of `cell` turned by `angle`, as
+   * large as the element is dark there; transparent between the dots.
+   */
+  | { type: 'halftone'; cell: number; angle: number; color: string }
+  /** The red and blue channels shifted apart by `spread`, along `angle`. */
+  | { type: 'chromatic-aberration'; spread: number; angle: number }
+  | { type: 'erode' | 'dilate'; radius: number }
+  /** Each color channel reduced to `levels` steps. */
+  | { type: 'posterize'; levels: number }
+  /** Black where lightness is under `level`, white elsewhere. */
+  | { type: 'threshold'; level: number }
 
 /** A reference to an SVG `<filter>` of the document, by its `id`. */
 export type URLFilter = { type: 'url'; id: string }
@@ -66,13 +93,30 @@ export function parseBackdropFilter(
     const argument = match[2].trim()
 
     if (name === 'blur') {
-      const radius = argument
-        ? resolveLength(argument, inheritedStyle, 'blur()', property)
-        : 0
-      if (radius < 0) {
+      // Two radii (x and y) are a Satori extension, for directional blurs.
+      const radii = argument
+        ? splitEffects(argument, /\s/)
+            .filter(Boolean)
+            .map((part) =>
+              resolveLength(part, inheritedStyle, 'blur()', property)
+            )
+        : [0]
+      if (radii.length > 2 || radii.some((radius) => radius < 0)) {
         throw new Error(`Invalid \`blur()\` radius in \`${property}\`.`)
       }
-      return { type: 'blur', value: radius }
+      return radii.length === 2 && radii[0] !== radii[1]
+        ? { type: 'blur', value: radii[0], y: radii[1] }
+        : { type: 'blur', value: radii[0] }
+    }
+
+    if (name.startsWith('-satori-')) {
+      return parseSatoriFilter(
+        name.slice('-satori-'.length),
+        argument,
+        inheritedStyle,
+        currentColor,
+        property
+      )
     }
 
     if (name === 'hue-rotate') {
@@ -116,6 +160,113 @@ export function parseBackdropFilter(
 
     throw new Error(`Unsupported \`${name}()\` in \`${property}\`.`)
   })
+}
+
+function parseSatoriFilter(
+  name: string,
+  argument: string,
+  inheritedStyle: Record<string, string | number>,
+  currentColor: string,
+  property: string
+): SatoriFilter {
+  const fn = `-satori-${name}()`
+  const parts = splitEffects(argument, /\s/).filter(Boolean)
+  const length = (part: string | undefined, fallback: number) =>
+    part === undefined
+      ? fallback
+      : resolveLength(part, inheritedStyle, fn, property)
+  const angle = (part: string | undefined, fallback: number) => {
+    if (part === undefined) return fallback
+    const degrees = part === '0' ? 0 : calcDegree(part)
+    if (typeof degrees === 'undefined') {
+      throw new Error(
+        `Invalid angle \`${part}\` in \`${fn}\` for \`${property}\`.`
+      )
+    }
+    return degrees
+  }
+  const positive = (value: number) => {
+    if (!(value > 0)) {
+      throw new Error(`Invalid \`${fn}\` value in \`${property}\`.`)
+    }
+    return value
+  }
+
+  switch (name) {
+    case 'noise':
+      return {
+        type: 'noise',
+        amount: Math.min(resolveAmount(parts[0] ?? '0.2', fn, property), 1),
+        size: positive(length(parts[1], 1)),
+        seed: Math.round(Number(parts[2] ?? 0)) || 0,
+      }
+    case 'motion-blur':
+      return {
+        type: 'motion-blur',
+        length: Math.max(0, length(parts[0], 0)),
+        angle: angle(parts[1], 0),
+      }
+    case 'gradient-map': {
+      const colors = splitEffects(argument, ',')
+        .map((color) => color.trim())
+        .filter(Boolean)
+        .map((color) => {
+          const parsed = cssColorParse(
+            color === 'currentcolor' ? currentColor : color
+          )
+          if (!parsed) {
+            throw new Error(
+              `Invalid color \`${color}\` in \`${fn}\` for \`${property}\`.`
+            )
+          }
+          const [r, g, b] = parsed.values
+          return [r, g, b] as [number, number, number]
+        })
+      if (colors.length < 2) {
+        throw new Error(
+          `\`${fn}\` needs at least two colors in \`${property}\`.`
+        )
+      }
+      return { type: 'gradient-map', colors }
+    }
+    case 'halftone': {
+      const lengths: string[] = []
+      let color = 'black'
+      for (const part of parts) {
+        if (cssColorParse(part === 'currentcolor' ? currentColor : part)) {
+          color = part === 'currentcolor' ? currentColor : part
+        } else lengths.push(part)
+      }
+      return {
+        type: 'halftone',
+        cell: positive(length(lengths[0], 6)),
+        angle: angle(lengths[1], 45),
+        color,
+      }
+    }
+    case 'chromatic-aberration':
+      return {
+        type: 'chromatic-aberration',
+        spread: length(parts[0], 4),
+        angle: angle(parts[1], 0),
+      }
+    case 'erode':
+    case 'dilate':
+      return { type: name, radius: Math.max(0, length(parts[0], 1)) }
+    case 'posterize': {
+      const levels = Math.round(Number(parts[0] ?? 4))
+      if (!(levels >= 2)) {
+        throw new Error(`Invalid \`${fn}\` levels in \`${property}\`.`)
+      }
+      return { type: 'posterize', levels }
+    }
+    case 'threshold':
+      return {
+        type: 'threshold',
+        level: Math.min(resolveAmount(parts[0] ?? '0.5', fn, property), 1),
+      }
+  }
+  throw new Error(`Unsupported \`${fn}\` in \`${property}\`.`)
 }
 
 function parseDropShadow(

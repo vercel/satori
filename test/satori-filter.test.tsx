@@ -1,0 +1,107 @@
+import { it, describe, expect } from 'vitest'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { initFonts, toImage } from './utils.js'
+import satori from '../src/index.js'
+
+const balloon = `data:image/jpeg;base64,${readFileSync(
+  join(process.cwd(), 'test', 'assets', 'balloon.jpg')
+).toString('base64')}`
+
+describe('Satori filter functions', () => {
+  let fonts
+  initFonts((f) => (fonts = f))
+
+  // A photo, a dark disc and a gradient bar on paper: the filter is applied to
+  // the group, so each function shows on an image, a shape and tones; the
+  // paper behind it shows what the filter leaves transparent.
+  const subject = (filter: string) => (
+    <div
+      style={{
+        display: 'flex',
+        width: 200,
+        height: 120,
+        background: '#f4f1ea',
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          width: 200,
+          height: 120,
+          alignItems: 'center',
+          justifyContent: 'space-around',
+          filter,
+        }}
+      >
+        <img
+          src={balloon}
+          width={80}
+          height={100}
+          style={{ objectFit: 'cover' }}
+        />
+        <div
+          style={{
+            width: 60,
+            height: 60,
+            borderRadius: 30,
+            background: '#1b2a6b',
+          }}
+        />
+        <div
+          style={{
+            width: 24,
+            height: 100,
+            backgroundImage: 'linear-gradient(#000, #fff)',
+          }}
+        />
+      </div>
+    </div>
+  )
+
+  const cases: [string, string][] = [
+    ['directional blur', 'blur(8px 0)'],
+    ['motion blur at an angle', '-satori-motion-blur(24px 30deg)'],
+    ['noise', '-satori-noise(0.5 1px 3)'],
+    ['a gradient map', '-satori-gradient-map(#1b0a3a, #e5322b, #fff3c4)'],
+    ['a halftone', '-satori-halftone(5px 45deg #111)'],
+    ['a square halftone in a color', '-satori-halftone(6px 0deg #e5322b)'],
+    ['chromatic aberration', 'blur(2px) -satori-chromatic-aberration(5px)'],
+    ['erosion', '-satori-erode(2px)'],
+    ['dilation', '-satori-dilate(3px)'],
+    ['posterization', '-satori-posterize(3)'],
+    ['a threshold', '-satori-threshold(0.5)'],
+  ]
+
+  for (const [name, filter] of cases) {
+    it(`should draw ${name}`, async () => {
+      const svg = await satori(subject(filter), {
+        width: 200,
+        height: 120,
+        fonts,
+      })
+      // DUMP_SVG=<dir> writes each case's SVG, to compare renderers (filters
+      // differ between librsvg, resvg and browsers).
+      if (process.env.DUMP_SVG) {
+        writeFileSync(
+          join(process.env.DUMP_SVG, `${name.replace(/ /g, '-')}.svg`),
+          svg
+        )
+      }
+      expect(await toImage(svg, 200)).toMatchImageSnapshot()
+    })
+  }
+
+  it('should reject unknown and invalid functions', async () => {
+    await expect(
+      satori(subject('-satori-sparkle(2)'), { width: 200, height: 120, fonts })
+    ).rejects.toThrow('Unsupported')
+    await expect(
+      satori(subject('-satori-gradient-map(#000)'), {
+        width: 200,
+        height: 120,
+        fonts,
+      })
+    ).rejects.toThrow('two colors')
+  })
+})
