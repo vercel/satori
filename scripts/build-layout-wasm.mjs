@@ -3,8 +3,7 @@
  * `crates/layout/patches/<crate>` applied to its dependencies. Requires Rust,
  * see `rust-toolchain.toml`.
  *
- * Run by `layout-wasm.mjs`, which skips it when `layout.wasm` was built from
- * the current sources, or downloads the prebuilt one.
+ * Run through Turborepo (`pnpm build:wasm`), which caches `layout.wasm`.
  */
 
 import { execFileSync } from 'node:child_process'

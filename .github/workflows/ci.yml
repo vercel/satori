@@ -46,10 +46,6 @@ jobs:
         # The headless-gl dev dependency requires Node.js 20+.
         node: [20, 22]
     runs-on: ${{ matrix.os }}
-    env:
-      # This job publishes, so it builds `layout.wasm` from source instead of
-      # downloading it, see `scripts/layout-wasm.mjs`.
-      SATORI_LAYOUT_WASM: source
     permissions:
       contents: write # to be able to publish a GitHub release
       issues: write # to be able to comment on released issues
@@ -70,18 +66,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test
-      - name: Upload the prebuilt layout.wasm
-        # So that builds without changes to the Rust sources don't need Rust.
-        if: matrix.os == 'ubuntu-latest' && matrix.node == 22 && github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          file=$(node scripts/layout-wasm.mjs --pack | tail -n 1)
-          gh release view layout-wasm > /dev/null 2>&1 ||
-            gh release create layout-wasm --prerelease --title 'Prebuilt layout.wasm' \
-              --notes 'Built by CI from the Rust sources of commits to main, for `scripts/layout-wasm.mjs`. Not a release of Satori.'
-          gh release view layout-wasm --json assets --jq '.assets[].name' | grep -qxF "$file" ||
-            gh release upload layout-wasm "$file"
       - name: Update npm for trusted publishing
         # actions/setup-node ships npm 10.x; OIDC trusted publishing needs >= 11.5.1
         if: matrix.os == 'ubuntu-latest' && matrix.node == 22 && github.event_name == 'push' && github.ref == 'refs/heads/main'

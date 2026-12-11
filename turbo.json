@@ -3,7 +3,8 @@
   // Where cargo and rustup are installed, if not in the default location.
   "globalPassThroughEnv": ["COREPACK_HOME", "CARGO_HOME", "RUSTUP_HOME"],
   "futureFlags": {
-    // For the root package's tasks, whose scripts run Turborepo themselves.
+    "experimentalCargoWorkspaces": true,
+    // task commands are used by cargo packages because there's no package.json to hold scripts
     "experimentalTaskCommand": true
   },
   "tasks": {
@@ -15,18 +16,20 @@
       "cache": false,
       "persistent": true
     },
-    // `layout.wasm` is made by `scripts/layout-wasm.mjs`, which the scripts run
-    // before Turborepo, so that it doesn't need Cargo.
+    // `layout.wasm` is built by `satori-layout#build`, see
+    // `crates/layout/turbo.json`.
     //
     // The root package. Its `build` and `dev` scripts run these through
     // Turborepo, so the tasks run the underlying scripts instead.
     "satori#build": {
       "command": ["pnpm", "run", "build:package"],
+      "dependsOn": ["satori-layout#build"],
       "inputs": ["$TURBO_DEFAULT$", "layout.wasm"],
       "outputs": ["dist/**"]
     },
     "satori#dev": {
       "command": ["pnpm", "run", "dev:default"],
+      "dependsOn": ["satori-layout#build"],
       "cache": false,
       "persistent": true
     },
