@@ -1,3 +1,4 @@
+import type { Collector } from './report/collector.js'
 import { Counters } from './list-marker.js'
 import type { ReactElement, ReactNode } from 'react'
 import type { TwConfig } from 'twrnc'
@@ -138,6 +139,8 @@ export interface RenderExtensions {
   replacedElements?: ReplacedElementHandlers
   /** Draws elements with perspective. */
   projectPlane?: ProjectPlane
+  /** Collects what the render finds, see `inspect()`. */
+  collector?: Collector
 }
 
 /**
@@ -146,7 +149,7 @@ export interface RenderExtensions {
 export async function render(
   element: ReactNode,
   options: SatoriOptions,
-  { replacedElements, projectPlane }: RenderExtensions = {}
+  { replacedElements, projectPlane, collector }: RenderExtensions = {}
 ): Promise<string> {
   // Initialize the layout and shaping engines together.
   const [layoutEngine] = await Promise.all([getLayoutEngine(), initHarfBuzz()])
@@ -159,7 +162,8 @@ export async function render(
 
   options.fonts = options.fonts || []
 
-  const font = getFontLoader(options.fonts, layoutEngine)
+  const loader = getFontLoader(options.fonts, layoutEngine)
+  const font = collector ? collector.wrapFont(loader) : loader
 
   const definedWidth = 'width' in options ? options.width : undefined
   const definedHeight = 'height' in options ? options.height : undefined
@@ -238,6 +242,11 @@ export async function render(
       }) + content
   }
 
+  collector?.finish(
+    pass.root.layout.width,
+    pass.root.layout.height,
+    pass.canvas.background
+  )
   return svg({
     width: pass.root.layout.width,
     height: pass.root.layout.height,
@@ -249,6 +258,7 @@ export async function render(
    * step of `handler`.
    */
   async function layOut() {
+    collector?.reset()
     // Like in browsers, invalid declarations of stylesheets are dropped.
     const tree = await applyStyleSheets(
       element,
@@ -296,6 +306,7 @@ export async function render(
       canLoadAdditionalAssets: !!options.loadAdditionalAsset,
       onNodeDetected: options.onNodeDetected,
       onStyleError,
+      collector,
       convertColors: options.convertColors ?? true,
       pointScaleFactor: options.pointScaleFactor,
       replacedElements,
