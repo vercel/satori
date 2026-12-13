@@ -9,9 +9,12 @@ import { LONG_SHADOW } from '../src/geometry/long-shadow.js'
 import { WARP } from '../src/geometry/warp.js'
 import {
   TEXT_PATH,
+  TEXT_PATH_CORNERS,
+  TEXT_PATH_OFFSET,
   TEXT_PATH_SIDE,
   TEXT_PATH_START,
 } from '../src/geometry/text-path.js'
+import { TEXT_FIT } from '../src/text-fit.js'
 
 // spec/index.html specifies every Satori extension. It marks each implemented
 // filter function with `<dfn data-function="name">`, and its example images
@@ -245,6 +248,131 @@ const SUBJECTS: Record<string, (style: Record<string, string>) => JSX.Element> =
         </div>
       </div>
     ),
+    // Two planes of color on paper, for long shadows of boxes.
+    planes: (style) => (
+      <div
+        style={{
+          display: 'flex',
+          width: 360,
+          height: 200,
+          background: '#f4f1ea',
+          alignItems: 'center',
+          gap: 26,
+          paddingLeft: 40,
+        }}
+      >
+        <div
+          style={{
+            width: 110,
+            height: 110,
+            background: '#e5322b',
+            ...style,
+          }}
+        />
+        <div
+          style={{
+            width: 80,
+            height: 80,
+            borderRadius: 40,
+            background: '#f4c542',
+            ...style,
+          }}
+        />
+      </div>
+    ),
+    // A frame of text around a rectangle, for text along a box.
+    frame: (style) => (
+      <div
+        style={{
+          display: 'flex',
+          width: 360,
+          height: 200,
+          background: '#1b2a6b',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            width: 360,
+            height: 200,
+            color: '#f4c542',
+            fontSize: 15,
+            fontWeight: 700,
+            letterSpacing: 2,
+            whiteSpace: 'nowrap',
+            ...style,
+          }}
+        >
+          SATORI · TEXT ALONG A BOX · NO WORD SPLIT AT A CORNER ·
+        </div>
+      </div>
+    ),
+    // A big numeral with a line of text set around its outline.
+    numeral: (style) => (
+      <div
+        style={{
+          display: 'flex',
+          width: 360,
+          height: 200,
+          background: '#f4f1ea',
+        }}
+      >
+        <div
+          id='numeral'
+          style={{
+            position: 'absolute',
+            left: 120,
+            top: -6,
+            fontSize: 200,
+            fontWeight: 700,
+            lineHeight: 1,
+            color: '#e5322b',
+          }}
+        >
+          0
+        </div>
+        <div
+          style={{
+            display: 'flex',
+            position: 'absolute',
+            width: 360,
+            height: 200,
+            color: '#1b2a6b',
+            fontSize: 12,
+            fontWeight: 700,
+            letterSpacing: 1,
+            whiteSpace: 'nowrap',
+            ...style,
+          }}
+        >
+          TEXT SET AROUND THE OUTLINE OF A NUMERAL · SATORI ·
+        </div>
+      </div>
+    ),
+    // Lines of different lengths, each set to the same measure.
+    measure: (style) => (
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          width: 360,
+          height: 200,
+          background: '#f4c542',
+          justifyContent: 'center',
+          boxSizing: 'border-box',
+          padding: '0 60px',
+          color: '#111',
+          fontWeight: 700,
+          lineHeight: 0.9,
+        }}
+      >
+        {['EVERY LINE', 'SET TO', 'THE MEASURE'].map((line) => (
+          <div key={line} style={{ display: 'flex', fontSize: 30, ...style }}>
+            {line}
+          </div>
+        ))}
+      </div>
+    ),
   }
 
 describe('spec', () => {
@@ -260,7 +388,16 @@ describe('spec', () => {
       .map((match) => `--satori-${match[1]}`)
       .sort()
     expect(specified).toEqual(
-      [LONG_SHADOW, WARP, TEXT_PATH, TEXT_PATH_START, TEXT_PATH_SIDE].sort()
+      [
+        LONG_SHADOW,
+        WARP,
+        TEXT_PATH,
+        TEXT_PATH_START,
+        TEXT_PATH_SIDE,
+        TEXT_PATH_CORNERS,
+        TEXT_PATH_OFFSET,
+        TEXT_FIT,
+      ].sort()
     )
   })
 

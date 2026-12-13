@@ -10,6 +10,7 @@ import border, { getBorderClipPath } from './border.js'
 import { genClipPath } from './clip-path.js'
 import buildMaskImage from './mask-image.js'
 import { backdropFilter } from './backdrop-filter.js'
+import { buildLongShadows, parseLongShadow } from '../geometry/long-shadow.js'
 import contentMask from './content-mask.js'
 import type { BackdropFilter } from '../parser/backdrop-filter.js'
 import CssDimension from '../vendor/parse-css-dimension/index.js'
@@ -311,6 +312,7 @@ export default async function rect(
     !backgroundShapes &&
     !maskId &&
     !style.boxShadow &&
+    !style._boxLongShadow &&
     !(
       style.borderTopWidth ||
       style.borderRightWidth ||
@@ -645,7 +647,36 @@ export default async function rect(
     style
   )
 
-  let content = backdropShape + (backgroundShapes || shape)
+  // `--satori-long-shadow` cast by the box, where the element sets it.
+  let longShadow = ''
+  const hasBorder = !!(
+    style.borderTopWidth ||
+    style.borderRightWidth ||
+    style.borderBottomWidth ||
+    style.borderLeftWidth
+  )
+  if (style._boxLongShadow && (shape || backgroundShapes || hasBorder)) {
+    const outline = path || `M${left} ${top}h${width}v${height}h${-width}Z`
+    const shadows = buildLongShadows(
+      outline,
+      parseLongShadow(
+        String(style._boxLongShadow),
+        style.fontSize as number,
+        style as Record<string, string | number>,
+        style.color as string
+      ),
+      `${id}-box`
+    )
+    if (shadows) {
+      longShadow = buildXMLString(
+        'g',
+        { 'clip-path': currentClipPath, mask: maskId },
+        matrix ? buildXMLString('g', { transform: matrix }, shadows) : shadows
+      )
+    }
+  }
+
+  let content = longShadow + backdropShape + (backgroundShapes || shape)
 
   if (style.transform && (currentClipPath || maskId)) {
     content = buildXMLString(

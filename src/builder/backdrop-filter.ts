@@ -31,7 +31,7 @@ export function backdropFilter({
   const filterId = `satori_bf-${id}`
   const clipId = `satori_bfc-${id}`
   const expansion = getExpansion(filters)
-  let input = 'BackgroundImage'
+  let input = 'SourceGraphic'
   let primitives = ''
 
   filters.forEach((filter, index) => {
@@ -40,15 +40,36 @@ export function backdropFilter({
     input = result
   })
 
+  // The filter runs on a copy of what's drawn behind the element, in the
+  // image's coordinates (see `resolveBackdrops()`), so its region is the
+  // bounding box of the transformed element, with what the filter reads
+  // around it.
+  const values = matrix?.match(/-?[\d.]+(?:e[-+]?\d+)?/g)?.map(Number)
+  const [a, b, c, d, e, f] =
+    values && values.length === 6 ? values : [1, 0, 0, 1, 0, 0]
+  const corners = [
+    [left, top],
+    [left + width, top],
+    [left, top + height],
+    [left + width, top + height],
+  ].map(([x, y]) => [a * x + c * y + e, b * x + d * y + f])
+  const xs = corners.map(([x]) => x)
+  const ys = corners.map(([, y]) => y)
+  const scale = Math.max(Math.hypot(a, b), Math.hypot(c, d))
+  const x0 = Math.min(...xs) - expansion.left * scale
+  const y0 = Math.min(...ys) - expansion.top * scale
+  const x1 = Math.max(...xs) + expansion.right * scale
+  const y1 = Math.max(...ys) + expansion.bottom * scale
+
   const definitions =
     buildXMLString(
       'filter',
       {
         id: filterId,
-        x: left - expansion.left,
-        y: top - expansion.top,
-        width: width + expansion.left + expansion.right,
-        height: height + expansion.top + expansion.bottom,
+        x: x0,
+        y: y0,
+        width: x1 - x0,
+        height: y1 - y0,
         filterUnits: 'userSpaceOnUse',
         'color-interpolation-filters': 'sRGB',
       },
@@ -70,20 +91,156 @@ export function backdropFilter({
       })
     )
 
-  const shape = buildXMLString(type, {
-    x: left,
-    y: top,
-    width,
-    height,
-    d: path || undefined,
-    fill: '#000',
-    transform: matrix || undefined,
-    filter: `url(#${filterId})`,
-    'clip-path': `url(#${clipId})`,
-    mask,
-  })
+  // A placeholder, replaced by the backdrop once everything is drawn, with the
+  // region it reads.
+  const shape = buildXMLString(
+    'g',
+    {
+      [BACKDROP]: [x0, y0, x1, y1].map((v) => Math.round(v)).join(' '),
+      filter: `url(#${filterId})`,
+      'clip-path': `url(#${clipId})`,
+      mask,
+    },
+    ''
+  )
 
   return [definitions, shape] as const
+}
+
+const BACKDROP = 'data-satori-backdrop'
+const RESOLVED = 'data-satori-backdrop-region'
+
+// Elements that only define what other elements reference, and draw nothing.
+const DEFINITIONS = new Set([
+  'defs',
+  'clipPath',
+  'mask',
+  'filter',
+  'linearGradient',
+  'radialGradient',
+  'pattern',
+  'marker',
+  'symbol',
+])
+
+const TAG = /<(\/?)([a-zA-Z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g
+
+/**
+ * Fills in the backdrops of `backdrop-filter`. SVG has no portable way to
+ * read what's already drawn (`BackgroundImage` works in few renderers), so
+ * each backdrop draws again what's drawn before it in its backdrop root,
+ * filtered and clipped to the element. The backdrop root is the image, or the
+ * closest group with a filter, opacity, a mask image or blending around the
+ * element. https://drafts.fxtf.org/filter-effects-2/#BackdropRoot
+ *
+ * The elements drawn before get an `id`, and the backdrop draws them with
+ * `<use>`, so the image doesn't grow with each backdrop. Shapes carry their
+ * own transforms, so they're drawn in place, inside the same groups as the
+ * backdrop. Earlier backdrops that don't overlap the region it reads are left
+ * out, so that each doesn't draw all the others again.
+ */
+export function resolveBackdrops(svg: string) {
+  if (!svg.includes(BACKDROP)) return svg
+  const marker = new RegExp(`<g ${BACKDROP}="([^"]*)"([^>]*?)(?:/>|></g>)`)
+  const resolvedRegion = new RegExp(`\\s${RESOLVED}="([^"]*)"`)
+  let count = 0
+  let match: RegExpExecArray | null
+  while ((match = marker.exec(svg))) {
+    const [text, region, attributes] = match
+    const [x0, y0, x1, y1] = region.split(' ').map(Number)
+    const overlaps = (other: string) => {
+      const [a0, b0, a1, b1] = other.split(' ').map(Number)
+      return a0 < x1 && a1 > x0 && b0 < y1 && b1 > y0
+    }
+
+    // Elements that need an `id`, by position.
+    const ids: [number, string][] = []
+    let uses = ''
+    for (const element of getElementsBehind(svg, match.index)) {
+      if (DEFINITIONS.has(element.name)) continue
+      const resolved = resolvedRegion.exec(element.attributes)
+      if (resolved && !overlaps(resolved[1])) continue
+      let id = /\sid="([^"]*)"/.exec(element.attributes)?.[1]
+      if (!id) {
+        id = `satori_bd-${count++}`
+        ids.push([element.nameEnd, id])
+      }
+      uses += `<use href="#${id}"/>`
+    }
+    // From the last one, so that the positions of the others don't move.
+    let head = svg.slice(0, match.index)
+    for (const [position, id] of ids.reverse()) {
+      head = head.slice(0, position) + ` id="${id}"` + head.slice(position)
+    }
+    svg =
+      head +
+      (uses ? `<g ${RESOLVED}="${region}"${attributes}>${uses}</g>` : '') +
+      svg.slice(match.index + text.length)
+  }
+  return svg
+}
+
+function isBackdropRoot(attributes: string) {
+  return (
+    /\sfilter="/.test(attributes) ||
+    /\sopacity="/.test(attributes) ||
+    /\smask="url\(#satori_mi-/.test(attributes) ||
+    /mix-blend-mode|isolation:isolate/.test(attributes)
+  )
+}
+
+/**
+ * The elements drawn before the backdrop at `end`, from the start of its
+ * backdrop root: the children of each group it's in, before the next one.
+ */
+function getElementsBehind(svg: string, end: number) {
+  // The elements that are open at the backdrop, from the outermost.
+  const open: { start: number; contentStart: number; attributes: string }[] = []
+  const tags = new RegExp(TAG.source, 'g')
+  let tag: RegExpExecArray | null
+  while ((tag = tags.exec(svg)) && tag.index < end) {
+    if (tag[4]) continue
+    if (tag[1]) open.pop()
+    else
+      open.push({
+        start: tag.index,
+        contentStart: tag.index + tag[0].length,
+        attributes: tag[3],
+      })
+  }
+  // `svg` is the content of the image, so without such a group, the image is
+  // the backdrop root.
+  let root = -1
+  for (let i = open.length - 1; i >= 0; i--) {
+    if (isBackdropRoot(open[i].attributes)) {
+      root = i
+      break
+    }
+  }
+
+  const elements: { name: string; attributes: string; nameEnd: number }[] = []
+  for (let i = root; i < open.length; i++) {
+    const start = i < 0 ? 0 : open[i].contentStart
+    const stop = i + 1 < open.length ? open[i + 1].start : end
+    let depth = 0
+    tags.lastIndex = start
+    while ((tag = tags.exec(svg)) && tag.index < stop) {
+      const [, closing, name, attributes, selfClosing] = tag
+      if (closing) {
+        depth--
+        continue
+      }
+      if (depth === 0) {
+        elements.push({
+          name,
+          attributes,
+          nameEnd: tag.index + 1 + name.length,
+        })
+      }
+      if (!selfClosing) depth++
+    }
+  }
+  return elements
 }
 
 /**
@@ -576,6 +733,60 @@ function buildSatoriPrimitives(
         result,
       })
     }
+
+    case 'misregister': {
+      // The element's shape flooded with the plate's color, offset, then the
+      // element multiplied over it, like two inks.
+      const radians = (filter.angle * Math.PI) / 180
+      return (
+        buildXMLString('feFlood', {
+          'flood-color': filter.color,
+          result: n('flood'),
+        }) +
+        buildXMLString('feComposite', {
+          in: n('flood'),
+          in2: input,
+          operator: 'in',
+          result: n('plate'),
+        }) +
+        buildXMLString('feOffset', {
+          in: n('plate'),
+          dx: round(Math.cos(radians) * filter.offset),
+          dy: round(Math.sin(radians) * filter.offset),
+          result: n('shifted'),
+        }) +
+        buildXMLString('feBlend', {
+          in: input,
+          in2: n('shifted'),
+          mode: 'multiply',
+          result,
+        })
+      )
+    }
+
+    case 'roughen': {
+      // Noise about the size of `scale` moves each pixel by about `amount`,
+      // so edges fray while flat areas stay flat. Fractal noise is centered on
+      // 0.5, so the shape doesn't move as a whole, and rarely goes past a
+      // quarter from it, so the map is scaled by 4.
+      return (
+        buildXMLString('feTurbulence', {
+          type: 'fractalNoise',
+          baseFrequency: round(1 / filter.scale, 4),
+          numOctaves: 2,
+          seed: filter.seed,
+          result: n('turbulence'),
+        }) +
+        buildXMLString('feDisplacementMap', {
+          in: input,
+          in2: n('turbulence'),
+          scale: round(filter.amount * 4),
+          xChannelSelector: 'R',
+          yChannelSelector: 'G',
+          result,
+        })
+      )
+    }
   }
   return undefined
 }
@@ -600,13 +811,19 @@ export function getExpansion(filters: BackdropFilter[]) {
     } else if (
       filter.type === 'motion-blur' ||
       filter.type === 'chromatic-aberration' ||
-      filter.type === 'dilate'
+      filter.type === 'dilate' ||
+      filter.type === 'misregister' ||
+      filter.type === 'roughen'
     ) {
       const reach =
         filter.type === 'motion-blur'
           ? filter.length / 2 + 2
           : filter.type === 'chromatic-aberration'
           ? Math.abs(filter.spread)
+          : filter.type === 'misregister'
+          ? Math.abs(filter.offset)
+          : filter.type === 'roughen'
+          ? filter.amount
           : filter.radius
       left = Math.max(left, reach)
       top = Math.max(top, reach)

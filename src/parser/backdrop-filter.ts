@@ -50,6 +50,16 @@ export type SatoriFilter =
   | { type: 'posterize'; levels: number }
   /** Black where lightness is under `level`, white elsewhere. */
   | { type: 'threshold'; level: number }
+  /**
+   * A second printing plate: the element's shape in `color`, offset by
+   * `offset` along `angle`, under it, the two multiplied where they overlap.
+   */
+  | { type: 'misregister'; offset: number; angle: number; color: string }
+  /**
+   * Edges pushed in and out by up to `amount`, with turbulence of `scale`:
+   * the uneven edge of letterpress, cut paper or a worn stamp.
+   */
+  | { type: 'roughen'; amount: number; scale: number; seed: number }
 
 /**
  * The Satori filter functions, without their `--satori-` prefix. Each is
@@ -65,6 +75,8 @@ export const SATORI_FILTER_FUNCTIONS = [
   'dilate',
   'posterize',
   'threshold',
+  'misregister',
+  'roughen',
 ] as const
 
 /** A reference to an SVG `<filter>` of the document, by its `id`. */
@@ -280,6 +292,29 @@ function parseSatoriFilter(
       return {
         type: 'threshold',
         level: Math.min(resolveAmount(parts[0] ?? '0.5', fn, property), 1),
+      }
+    case 'misregister': {
+      const lengths: string[] = []
+      // Process cyan, the plate that's most often off.
+      let color = '#00aeef'
+      for (const part of parts) {
+        if (cssColorParse(part === 'currentcolor' ? currentColor : part)) {
+          color = part === 'currentcolor' ? currentColor : part
+        } else lengths.push(part)
+      }
+      return {
+        type: 'misregister',
+        offset: length(lengths[0], 4),
+        angle: angle(lengths[1], 45),
+        color,
+      }
+    }
+    case 'roughen':
+      return {
+        type: 'roughen',
+        amount: Math.max(0, length(parts[0], 1)),
+        scale: positive(length(parts[1], 3)),
+        seed: Math.round(Number(parts[2] ?? 0)) || 0,
       }
   }
   throw new Error(`Unsupported \`${fn}\` in \`${property}\`.`)

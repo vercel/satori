@@ -78,11 +78,14 @@
       <li><a href="#erode-dilate"><code>--satori-erode()</code> and <code>--satori-dilate()</code></a></li>
       <li><a href="#posterize"><code>--satori-posterize()</code></a></li>
       <li><a href="#threshold"><code>--satori-threshold()</code></a></li>
+      <li><a href="#misregister"><code>--satori-misregister()</code></a></li>
+      <li><a href="#roughen"><code>--satori-roughen()</code></a></li>
     </ol>
   </li>
   <li><a href="#long-shadow">Long shadows</a></li>
   <li><a href="#warp">Warping</a></li>
   <li><a href="#text-path">Text on a path</a></li>
+  <li><a href="#text-fit">Fitting text</a></li>
   <li><a href="#rendering">Rendering notes</a></li>
   <li><a href="#planned">Planned extensions</a>
     <ol>
@@ -228,14 +231,37 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <figure><img data-filter="--satori-threshold(0.55) --satori-gradient-map(#1b2a6b, #f4e3c1)" src="images/threshold-colored.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-threshold(0.55) --satori-gradient-map(#1b2a6b, #f4e3c1)</code></figcaption></figure>
 </div>
 
+<h3 id="misregister">2.10. <code><dfn data-function="misregister">--satori-misregister()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-misregister( [ &lt;length&gt; &lt;angle&gt;? ]? &lt;color&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>4px 45deg #00aeef</code> (process cyan)</td></tr>
+</table>
+<p>A second printing plate that's slightly off: the element's shape, filled with the color, is drawn under it, offset by the length along the angle (<code>0deg</code> to the right, clockwise), and the element is multiplied over it. Where the two overlap the inks darken each other, and a sliver of the color shows along one side of every shape, as in risograph and screen printing.</p>
+<div class="examples">
+  <figure><img data-subject="planes" data-css="filter: --satori-misregister(9px 135deg #ff4f9a)" src="images/misregister.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-misregister(9px 135deg #ff4f9a)</code> on the boxes</figcaption></figure>
+  <figure><img data-filter="--satori-misregister(4px 30deg #f4c542)" src="images/misregister-photo.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-misregister(4px 30deg #f4c542)</code></figcaption></figure>
+</div>
+
+<h3 id="roughen">2.11. <code><dfn data-function="roughen">--satori-roughen()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-roughen( [ &lt;length&gt; &lt;length&gt;? &lt;integer&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>1px 3px 0</code></td></tr>
+  <tr><th>Parameters</th><td>How far edges move, about; the size of the roughness; and a seed for the noise.</td></tr>
+</table>
+<p>Pushes every edge in and out with noise, for the uneven edges of letterpress, ink bleed, cut paper and worn stamps. Flat areas stay flat; only edges and details move.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-roughen(1.5px 3px)" src="images/roughen.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-roughen(1.5px 3px)</code></figcaption></figure>
+  <figure><img data-filter="--satori-roughen(3px 12px 7)" src="images/roughen-coarse.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-roughen(3px 12px 7)</code></figcaption></figure>
+</div>
+
 <h2 id="long-shadow">3. Long shadows</h2>
 
 <h3 id="long-shadow-property">3.1. <code><dfn data-property="long-shadow">--satori-long-shadow</dfn></code> <span class="status implemented">implemented</span></h3>
 <table class="def">
   <tr><th>Syntax</th><td><code>none | [ &lt;length&gt; &lt;angle&gt; &lt;color&gt;? fade? ]#</code></td></tr>
   <tr><th>Initial</th><td><code>none</code></td></tr>
-  <tr><th>Applies to</th><td>text</td></tr>
-  <tr><th>Inherited</th><td>yes, like <code>text-shadow</code></td></tr>
+  <tr><th>Applies to</th><td>text, and boxes with a background or border</td></tr>
+  <tr><th>Inherited</th><td>yes for text, like <code>text-shadow</code>; a box casts it only where it's set on the element itself, like <code>box-shadow</code></td></tr>
   <tr><th>Parameters</th><td>How far the shadow reaches; its direction (<code>0deg</code> casts to the right, angles turn clockwise); its color, <code>currentcolor</code> if omitted; and <code>fade</code> to fade it out along its length. In a list the first shadow is on top, as with <code>text-shadow</code>.</td></tr>
 </table>
 <p>A solid shadow cast far in one direction, as if the letters were extruded. In CSS it's usually faked with dozens or hundreds of stacked <code>text-shadow</code>s, one per pixel. That's heavy, leaves steps at fractional angles, and can't fade.</p>
@@ -245,7 +271,11 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <figure><img data-subject="headline" data-css="--satori-long-shadow: 140px 30deg #4a0d05 fade" src="images/long-shadow-fade.jpg" alt="" width="360" height="200"><figcaption><code>--satori-long-shadow: 140px 30deg #4a0d05 fade</code></figcaption></figure>
   <figure><img data-subject="headline" data-css="--satori-long-shadow: 10px 90deg #1b2a6b, 80px 135deg #f4c542" src="images/long-shadow-layers.jpg" alt="" width="360" height="200"><figcaption><code>--satori-long-shadow: 10px 90deg #1b2a6b, 80px 135deg #f4c542</code></figcaption></figure>
 </div>
-<p class="note">Long shadows are cast by text. Shadows of boxes and images are planned: boxes have outlines Satori can sweep in the same way; images don't, so they'll need a filter.</p>
+<p>An element that sets the property also casts it from its box, the outline of its border box with its rounded corners, under its background, so planes of color can be extruded like cut paper. Its text, and the text of its descendants, cast it too; set <code>--satori-long-shadow: none</code> on a child to keep its text flat. Descendants' boxes don't cast it unless they set it.</p>
+<div class="examples">
+  <figure><img data-subject="planes" data-css="--satori-long-shadow: 90px 45deg #1a1a1a" src="images/long-shadow-box.jpg" alt="" width="360" height="200"><figcaption><code>--satori-long-shadow: 90px 45deg #1a1a1a</code> on the boxes</figcaption></figure>
+</div>
+<p class="note">Images and inline SVG don't cast long shadows: they have no outline to sweep.</p>
 
 <h2 id="warp">4. Warping</h2>
 
@@ -283,13 +313,14 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
 
 <h3 id="text-path-property">5.1. <code><dfn data-property="text-path">--satori-text-path</dfn></code> <span class="status implemented">implemented</span></h3>
 <table class="def">
-  <tr><th>Syntax</th><td><code>none | circle() | ellipse() | path()</code></td></tr>
+  <tr><th>Syntax</th><td><code>none | circle() | ellipse() | inset() | rect() | path() | outline()</code></td></tr>
   <tr><th>Initial</th><td><code>none</code></td></tr>
   <tr><th>Applies to</th><td>the text directly inside the element</td></tr>
   <tr><th>Inherited</th><td>no</td></tr>
 </table>
 <p>Sets the element's text along a curve, like SVG's <code>&lt;textPath&gt;</code>: each glyph stays rigid, moved to its distance along the curve and turned to the curve's direction there. Unlike <code>--satori-warp</code>, the letters aren't bent. That's the look of stamps, badges and seals.</p>
-<p>The shapes take the arguments of <code>clip-path</code>'s, relative to the element's border box: <code>circle(&lt;radius&gt;? [at &lt;position&gt;]?)</code>, <code>ellipse([&lt;radius&gt; &lt;radius&gt;]? [at &lt;position&gt;]?)</code> (radii are lengths, percentages, <code>closest-side</code> or <code>farthest-side</code>; the center defaults to the middle), and <code>path("…")</code> with SVG path data in pixels from the box's top left corner. A circle or ellipse starts at the top and runs clockwise, and text that runs past its end wraps around to the start. A path is open: text past its ends continues straight along its first or last direction.</p>
+<p>The shapes take the arguments of <code>clip-path</code>'s, relative to the element's border box: <code>circle(&lt;radius&gt;? [at &lt;position&gt;]?)</code>, <code>ellipse([&lt;radius&gt; &lt;radius&gt;]? [at &lt;position&gt;]?)</code> (radii are lengths, percentages, <code>closest-side</code> or <code>farthest-side</code>; the center defaults to the middle), <code>inset(&lt;length-percentage&gt;{1,4} [round &lt;length-percentage&gt;]?)</code> and <code>rect(&lt;top&gt; &lt;right&gt; &lt;bottom&gt; &lt;left&gt; [round &lt;length-percentage&gt;]?)</code> (a rectangle with one corner radius), and <code>path("…")</code> with SVG path data in pixels from the box's top left corner. A circle, ellipse or rectangle starts at the middle of its top and runs clockwise, and text that runs past its end wraps around to the start. A path is open: text past its ends continues straight along its first or last direction.</p>
+<p><code>outline(#&lt;id&gt; [contour &lt;integer&gt;]?)</code> follows the glyphs of another element: the element with that <code>id</code>, whose text must be drawn earlier in the document. Each closed contour of its glyphs is a candidate, numbered from 1 in drawing order (the outer edge of a letter usually comes before its counters); the first is the default. The contour is made to run clockwise from its topmost point, so text stands outside it, as around a big letter or numeral. Text follows every dent of the contour, so it reads best around round, convex letters such as O, 0 and C; in the waist of an 8 or an S, glyphs crowd together. Combine it with <code>--satori-text-path-offset</code> to keep the text off the letter.</p>
 <p>The text is laid out as usual, then each line is set along the curve. The first line's baseline lies on the curve, with the glyphs standing to the left of its direction (outside a circle, which runs clockwise). Each following line is set on a parallel curve, as far from the first as it was below it, so lines keep their spacing in a bend. Along each line, the point given by <code>text-align</code> (the start, the middle or the end of the line) is placed at <code>--satori-text-path-start</code>, and every glyph keeps its distance from it, so letter spacing, word spacing and kerning apply along the curve. A glyph is its outline's parts that overlap horizontally, such as the dot of an "i" with its stem; it's turned around its horizontal middle.</p>
 
 <h3 id="text-path-start">5.2. <code><dfn data-property="text-path-start">--satori-text-path-start</dfn></code> <span class="status implemented">implemented</span></h3>
@@ -314,9 +345,44 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <figure><img data-subject="caption" data-css="--satori-text-path: path('M 10 125 C 80 70 140 70 180 105 S 280 140 350 85'); --satori-text-path-start: 50%" src="images/text-path-wave.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: path('M 10 125 C 80 70 140 70 180 105 S 280 140 350 85'); --satori-text-path-start: 50%</code></figcaption></figure>
   <figure><img data-subject="caption" data-css="--satori-text-path: path('M 30 170 Q 180 10 330 170'); --satori-text-path-start: 50%; --satori-long-shadow: 90px 45deg #9c2a1b" src="images/text-path-long-shadow.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: path('M 30 170 Q 180 10 330 170'); --satori-text-path-start: 50%; --satori-long-shadow: 90px 45deg #9c2a1b</code></figcaption></figure>
 </div>
+
+<h3 id="text-path-corners">5.4. <code><dfn data-property="text-path-corners">--satori-text-path-corners</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>normal | avoid</code></td></tr>
+  <tr><th>Initial</th><td><code>normal</code></td></tr>
+  <tr><th>Inherited</th><td>no</td></tr>
+</table>
+<p>With <code>normal</code>, glyphs are set wherever their distance along the curve falls, so a word that reaches a sharp corner is split across it. <code>avoid</code> keeps words off corners: a word that would cross one is pushed, along with every word after it, past the corner. A corner is where the curve turns by 45 degrees or more within twice the font size, so a round corner with a radius under about 2.5 times the font size is still a corner. Words are found by the gaps between glyphs. Pushing words lengthens the line, so leave some of the curve free, or the end of the text overlaps its start on a closed curve.</p>
+
+<h3 id="text-path-offset">5.5. <code><dfn data-property="text-path-offset">--satori-text-path-offset</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>&lt;length&gt;</code></td></tr>
+  <tr><th>Initial</th><td><code>0</code></td></tr>
+  <tr><th>Inherited</th><td>no</td></tr>
+</table>
+<p>Moves the curve out to the left of its direction by the length (outward, on a clockwise shape) before the text is set on it; a negative length moves it in. Each point moves along the curve's normal there, so rounded corners grow with the curve, and a sharp corner is cut a little short, as if slightly rounded. A curve with bends tighter than a negative offset folds over itself.</p>
+<div class="examples">
+  <figure><img data-subject="frame" data-css="--satori-text-path: inset(30px 50px round 18px); --satori-text-path-corners: avoid" src="images/text-path-inset.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: inset(30px 50px round 18px); --satori-text-path-corners: avoid</code></figcaption></figure>
+  <figure><img data-subject="numeral" data-css="--satori-text-path: outline(#numeral); --satori-text-path-offset: 6px" src="images/text-path-outline.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: outline(#numeral); --satori-text-path-offset: 6px</code></figcaption></figure>
+</div>
 <p class="note">Text mixed with inline elements, text decorations and <code>background-clip: text</code> aren't set along the curve yet, and text drawn as <code>&lt;text&gt;</code> (with <code>embedFont: false</code>) isn't moved. Long shadows are cast from the glyphs where they're set, as in the last example.</p>
 
-<h2 id="rendering">6. Rendering notes</h2>
+<h2 id="text-fit">6. Fitting text</h2>
+
+<h3 id="text-fit-property">6.1. <code><dfn data-property="text-fit">--satori-text-fit</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>none | [ fit | grow | shrink ] || contain</code></td></tr>
+  <tr><th>Initial</th><td><code>none</code></td></tr>
+  <tr><th>Applies to</th><td>elements with text</td></tr>
+  <tr><th>Inherited</th><td>no</td></tr>
+</table>
+<p>Scales the element's text so its longest line fills the width of the element's content box, the way a display line is set to the measure. The font size, letter spacing and word spacing of the element and its descendants are multiplied by one factor, so the text keeps its proportions; lines are measured as they'd lay out with no width limit, so the text doesn't wrap differently once scaled. <code>fit</code> scales up or down; <code>grow</code> only up and <code>shrink</code> only down. With <code>contain</code>, the text is also kept within the content box's height.</p>
+<p>The element's width must come from outside its text, from its container, a <code>width</code> or <code>flex-grow</code>: the text is measured in a first layout pass and the document is laid out again with the scaled sizes. Descendants that set their own font size in absolute units keep it, while sizes in <code>em</code> and percentages follow the scaled size. To set several lines to the same width, put each line in its own element, as in the example.</p>
+<div class="examples">
+  <figure><img data-subject="measure" data-css="--satori-text-fit: fit" src="images/text-fit.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-fit: fit</code> on each line</figcaption></figure>
+</div>
+
+<h2 id="rendering">7. Rendering notes</h2>
 <p>Each filter function compiles to SVG filter primitives, within the filter region Satori already computes for <code>filter</code>. Functions that draw outside the element, such as blurs, the chromatic spread and dilation, grow that region by how far they reach.</p>
 <ul>
   <li><code>--satori-noise()</code>: <code>feTurbulence</code> (fractal noise), <code>feBlend</code> in overlay mode, <code>feComposite</code>.</li>
@@ -327,31 +393,33 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <li><code>--satori-erode()</code> and <code>--satori-dilate()</code>: <code>feMorphology</code>.</li>
   <li><code>--satori-posterize()</code>: discrete <code>feComponentTransfer</code>.</li>
   <li><code>--satori-threshold()</code>: a steep <code>feColorMatrix</code>.</li>
+  <li><code>--satori-misregister()</code>: <code>feFlood</code> and <code>feComposite</code> for the plate, <code>feOffset</code>, and <code>feBlend</code> in multiply mode.</li>
+  <li><code>--satori-roughen()</code>: <code>feTurbulence</code> (fractal noise) driving <code>feDisplacementMap</code>.</li>
 </ul>
-<p>Long shadows, warps and text paths aren't filters: they compute new paths from the glyph outlines and box paths, so they need no renderer support beyond filling paths.</p>
+<p>Long shadows, warps, text paths and text fitting aren't filters: they compute new paths from the glyph outlines and box paths, so they need no renderer support beyond filling paths.</p>
 <p>All of these filter primitives are part of SVG 1.1. Satori's tests check every function in librsvg, and the output renders the same in browsers and in resvg.</p>
 
-<h2 id="planned">7. Planned extensions</h2>
+<h2 id="planned">8. Planned extensions</h2>
 <p class="warning">The extensions in this section are proposals. They're listed so the naming stays consistent; the syntax may change before they're implemented.</p>
 
-<h3 id="planned-type">7.1. Type</h3>
+<h3 id="planned-type">8.1. Type</h3>
 <ul>
   <li><strong>Glyph control:</strong> <code>--satori-glyph-transform</code> (an offset, rotation, scale or typeface per glyph, cycled or seeded) and <code>--satori-glyph-clip</code> (drawing part of a glyph), for scattered and broken letterforms.</li>
   <li><strong>More outlines:</strong> <code>--satori-text-strokes: [&lt;length&gt; &lt;color&gt;]#</code>, several outlines around the glyphs, outermost last, for inline and outline lettering.</li>
   <li><strong>Extrusion:</strong> <code>--satori-extrude: &lt;length&gt; &lt;angle&gt;</code> and <code>--satori-extrude-fill</code>, three-dimensional sides from the same sweep as long shadows, with each side face filled by its own color or pattern.</li>
 </ul>
 
-<h3 id="planned-composition">7.2. Composition</h3>
+<h3 id="planned-composition">8.2. Composition</h3>
 <ul>
   <li><strong>Repetition:</strong> <code>--satori-repeat: &lt;integer&gt; &lt;length&gt; &lt;length&gt; fade?</code>, copies of an element stepped by an offset, for echoes and rhythms.</li>
-  <li><strong>Knockout:</strong> <code>--satori-knockout: text</code>, text that cuts through its own element's background to what's behind; and <code>mask-image: --satori-element(#id)</code>, another element, such as a text, as a mask.</li>
+  <li><strong>Knockout:</strong> <code>--satori-knockout: text</code>, text that cuts through its own element's background to what's behind. (Another element as a mask is the standard <code>mask-image: element(#id)</code>, which Satori supports.)</li>
   <li><strong>Patterns:</strong> <code>background-image: --satori-pattern(&lt;shape&gt; &lt;size&gt; &lt;angle&gt;? &lt;color&gt;#)</code>, for dots, crosses, triangles, checks and stripes beyond what repeating gradients can draw.</li>
 </ul>
 
-<h3 id="planned-filters">7.3. Filter functions</h3>
+<h3 id="planned-filters">8.3. Filter functions</h3>
 <ul>
-  <li><strong>Rough edges:</strong> <code>--satori-roughen(&lt;length&gt; &lt;number&gt;?)</code>, edges displaced by noise for ink bleed, letterpress and hand-cut shapes (<code>feTurbulence</code> with <code>feDisplacementMap</code>).</li>
-  <li><strong>Misregistration:</strong> <code>--satori-misregister(&lt;length&gt; &lt;angle&gt;?)</code>, color separations printed slightly off, as in risograph and screen printing.</li>
+  <li><strong>Line and square screens:</strong> <code>--satori-halftone()</code> with <code>line</code> and <code>square</code> cells, and an ordered dither, for engraved and bitmap looks.</li>
+  <li><strong>Progressive blur:</strong> <code>--satori-blur-gradient(&lt;length&gt; &lt;angle&gt;)</code>, a blur that grows across the element.</li>
 </ul>
 
 </main>

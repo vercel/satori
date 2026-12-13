@@ -343,4 +343,47 @@ describe('filter', () => {
       ])
     })
   })
+
+  it("should clip a filtered element by its ancestors' overflow after filtering", async () => {
+    const svg = await satori(
+      <div
+        style={{
+          display: 'flex',
+          width: 160,
+          height: 100,
+          background: '#000',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            position: 'absolute',
+            left: 20,
+            top: 20,
+            width: 120,
+            height: 60,
+            overflow: 'hidden',
+            background: '#333',
+          }}
+        >
+          <div
+            style={{
+              width: 160,
+              height: 30,
+              marginTop: 15,
+              background: '#fff',
+              filter: '--satori-chromatic-aberration(6px)',
+            }}
+          />
+        </div>
+      </div>,
+      { width: 160, height: 100, fonts }
+    )
+    // The filter group is inside the clip, not clipped before filtering.
+    expect(svg).toMatch(
+      /<g clip-path="url\(#satori_cp-[^"]+\)"[^>]*>(?:(?!<\/g>)[\s\S])*<g filter="/
+    )
+    expect(svg).not.toMatch(/<g filter="[^"]*" clip-path/)
+    expect(await toImage(svg, 160)).toMatchImageSnapshot()
+  })
 })

@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { parseBackdropFilter } from '../src/parser/backdrop-filter.js'
 import satori from '../src/index.js'
 import { toImage } from './utils.js'
+import { Resvg } from '@resvg/resvg-js'
 
 const inheritedStyle = {
   fontSize: 16,
@@ -81,6 +82,51 @@ describe('backdrop-filter', () => {
     expect(() => parseBackdropFilter('url(#filter)', inheritedStyle)).toThrow(
       'Unsupported `url()`'
     )
+  })
+
+  it("copies what's behind instead of using BackgroundImage", async () => {
+    const svg = await satori(
+      <div
+        style={{
+          display: 'flex',
+          width: 200,
+          height: 120,
+          background: '#0b1330',
+        }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            left: 10,
+            top: 0,
+            fontSize: 100,
+            fontWeight: 700,
+            color: '#f2eee6',
+          }}
+        >
+          Ab
+        </div>
+        <div
+          style={{
+            position: 'absolute',
+            left: 40,
+            top: 50,
+            width: 140,
+            height: 60,
+            background: 'rgba(255,255,255,0.12)',
+            backdropFilter: 'blur(6px)',
+          }}
+        />
+      </div>,
+      { width: 200, height: 120, fonts }
+    )
+    // BackgroundImage is only supported by librsvg, other renderers would
+    // draw nothing or a flat box.
+    expect(svg).not.toContain('BackgroundImage')
+    expect(svg).toContain('<use href="#')
+    expect(svg).not.toContain('data-satori-backdrop="')
+    const resvg = new Resvg(svg, { fitTo: { mode: 'width', value: 200 } })
+    expect(resvg.render().asPng()).toMatchImageSnapshot()
   })
 
   it('compares all backdrop filter functions', async () => {

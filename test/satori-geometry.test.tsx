@@ -113,6 +113,56 @@ describe('--satori-long-shadow', () => {
   })
 })
 
+describe('--satori-long-shadow on boxes', () => {
+  it('should cast a shadow from the box where the property is set', async () => {
+    expect(
+      await render(
+        <div
+          style={{
+            display: 'flex',
+            width: 300,
+            height: 160,
+            background: '#f4f1ea',
+            alignItems: 'center',
+            gap: 30,
+            paddingLeft: 30,
+          }}
+        >
+          <div
+            style={{
+              width: 80,
+              height: 80,
+              background: '#e5322b',
+              '--satori-long-shadow': '60px 45deg #111',
+            }}
+          />
+          <div
+            style={{
+              display: 'flex',
+              width: 80,
+              height: 80,
+              borderRadius: 40,
+              background: '#1b2a6b',
+              transform: 'rotate(15deg)',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#fff',
+              fontSize: 28,
+              fontWeight: 700,
+              '--satori-long-shadow': '50px 135deg #f4c542 fade',
+            }}
+          >
+            <div style={{ display: 'flex', '--satori-long-shadow': 'none' }}>
+              GO
+            </div>
+          </div>
+        </div>,
+        'long-shadow-box'
+      )
+    ).toMatchImageSnapshot()
+  })
+})
+
 describe('--satori-warp', () => {
   // A banner: a rounded box with a border and a headline, so the warp shows
   // on text, a background and a border.
@@ -392,8 +442,132 @@ describe('--satori-text-path', () => {
     )
   })
 
+  const frame = (style: Record<string, string | number>) => (
+    <div
+      style={{
+        display: 'flex',
+        width: 300,
+        height: 180,
+        background: '#1b2a6b',
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          width: 300,
+          height: 180,
+          fontSize: 16,
+          fontWeight: 700,
+          color: '#f4c542',
+          whiteSpace: 'nowrap',
+          ...style,
+        }}
+      >
+        ONE · TWO · THREE · FOUR · FIVE · SIX · SEVEN
+      </div>
+    </div>
+  )
+
+  it('should set text around an inset rectangle', async () => {
+    expect(
+      await render(
+        frame({ '--satori-text-path': 'inset(24px 30px)' }),
+        'text-path-inset',
+        300,
+        180
+      )
+    ).toMatchImageSnapshot()
+  })
+
+  it('should keep words off corners with corners: avoid', async () => {
+    expect(
+      await render(
+        frame({
+          '--satori-text-path': 'rect(24px 270px 156px 30px round 16px)',
+          '--satori-text-path-corners': 'avoid',
+        }),
+        'text-path-corners',
+        300,
+        180
+      )
+    ).toMatchImageSnapshot()
+  })
+
+  it('should set text around the outline of another element, offset', async () => {
+    expect(
+      await render(
+        <div
+          style={{
+            display: 'flex',
+            width: 300,
+            height: 200,
+            background: '#f4f1ea',
+          }}
+        >
+          <div
+            id='big'
+            style={{
+              position: 'absolute',
+              left: 90,
+              top: -10,
+              fontSize: 200,
+              fontWeight: 700,
+              lineHeight: 1,
+              color: '#e5322b',
+            }}
+          >
+            O
+          </div>
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: 300,
+              height: 200,
+              display: 'flex',
+              fontSize: 12,
+              fontWeight: 700,
+              color: '#1b2a6b',
+              whiteSpace: 'nowrap',
+              '--satori-text-path': 'outline(#big)',
+              '--satori-text-path-offset': '5px',
+            }}
+          >
+            AROUND THE LETTER · AROUND THE LETTER · AROUND
+          </div>
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: 300,
+              height: 200,
+              display: 'flex',
+              fontSize: 10,
+              fontWeight: 700,
+              color: '#f4f1ea',
+              whiteSpace: 'nowrap',
+              '--satori-text-path': 'outline(#big contour 2)',
+              '--satori-text-path-side': 'right',
+              '--satori-text-path-offset': '-4px',
+            }}
+          >
+            INSIDE · INSIDE · INSIDE
+          </div>
+        </div>,
+        'text-path-outline',
+        300,
+        200
+      )
+    ).toMatchImageSnapshot()
+  })
+
   it('should reject invalid values', async () => {
     const options = { width: 300, height: 160, fonts }
+    await expect(
+      satori(arc({ '--satori-text-path': 'outline(#missing)' }), options)
+    ).rejects.toThrow('#missing')
     await expect(
       satori(arc({ '--satori-text-path': 'polygon(0 0, 10px 10px)' }), options)
     ).rejects.toThrow('polygon()')

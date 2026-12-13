@@ -58,6 +58,8 @@ import {
 } from '../geometry/long-shadow.js'
 import {
   TEXT_PATH,
+  TEXT_PATH_CORNERS,
+  TEXT_PATH_OFFSET,
   TEXT_PATH_SIDE,
   TEXT_PATH_START,
   parseTextPathShape,
@@ -1363,7 +1365,8 @@ export default async function* buildTextNodes(
       String(textPathValue),
       box,
       fontSize,
-      parentStyle as Record<string, string | number>
+      parentStyle as Record<string, string | number>,
+      context.outlines
     )
     if (curve) {
       const lineBaselines: number[] = []
@@ -1376,6 +1379,18 @@ export default async function* buildTextNodes(
         curve,
         start: String(parentStyle[TEXT_PATH_START] ?? '0'),
         side: String(parentStyle[TEXT_PATH_SIDE] ?? 'left'),
+        corners: String(parentStyle[TEXT_PATH_CORNERS] ?? 'normal'),
+        offset:
+          lengthToNumber(
+            String(parentStyle[TEXT_PATH_OFFSET] ?? '0'),
+            fontSize,
+            0,
+            parentStyle as Record<string, string | number>,
+            true
+          ) || 0,
+        // Words are found in all the glyphs, so that both outlines move them
+        // the same way past corners.
+        words: mergedPath + mergedBoldPath,
         anchorX:
           align === 'center'
             ? left + containerWidth / 2
@@ -1389,6 +1404,17 @@ export default async function* buildTextNodes(
       mergedPath = setOnPath(mergedPath, options)
       mergedBoldPath = setOnPath(mergedBoldPath, options)
     }
+  }
+
+  // The outlines of an element with an `id`, for `outline()` of
+  // `--satori-text-path` in elements drawn after it.
+  if (context.elementId && context.outlines && (mergedPath || mergedBoldPath)) {
+    context.outlines.set(
+      context.elementId,
+      (context.outlines.get(context.elementId) || '') +
+        mergedPath +
+        mergedBoldPath
+    )
   }
 
   // Embed the font as path.

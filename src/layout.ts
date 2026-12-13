@@ -72,6 +72,14 @@ import {
   default as buildTransform,
 } from './builder/transform.js'
 import { WARP, parseWarp, warpSVG } from './geometry/warp.js'
+import { TEXT_FIT, parseTextFit, type TextFit } from './text-fit.js'
+import { LONG_SHADOW } from './geometry/long-shadow.js'
+import {
+  getElementGroupId,
+  getElementReference,
+  type ElementReferences,
+} from './element-reference.js'
+import { VERTICAL_PROP, type VerticalWriting } from './writing-mode.js'
 import {
   getFixedElementPosition,
   insertFixedNode,
@@ -213,6 +221,17 @@ export interface LayoutContext {
   blockParagraph?: boolean
   /** The nodes of query containers, by their `CONTAINER_PROP`. */
   containers?: Map<number, LayoutNode>
+  /** The elements with `--satori-text-fit`, see `getTextFitScales()`. */
+  textFit?: TextFit
+  /** The glyph outlines of elements with an `id`, for `outline()` of
+   * `--satori-text-path`, as they're drawn. */
+  outlines?: Map<string, string>
+  /** The `id` of the element the text is in. */
+  elementId?: string
+  /** The elements with a vertical `writing-mode`, see `writing-mode.ts`. */
+  vertical?: VerticalWriting
+  /** Elements with an `id`, for `element()`, see `element-reference.ts`. */
+  elements?: ElementReferences
 }
 
 export interface SatoriNode {
@@ -424,6 +443,153 @@ export default async function* layout(
       type === 'html' && !hasColor && !computedStyle.backgroundImage
   }
 
+  // `--satori-text-fit`, a Satori extension: the second pass scales the font
+  // size, and the spacing in px, to fill the width found by the first one.
+  const textFitValue = computedStyle[TEXT_FIT]
+  if (textFitValue && context.textFit) {
+    const fit = parseTextFit(String(textFitValue))
+    if (fit) {
+      context.textFit.elements.set(id, { node, ...fit })
+      const scale = context.textFit.scales?.get(id)
+      if (scale) {
+        for (const s of [computedStyle, newInheritableStyle]) {
+          for (const prop of ['fontSize', 'letterSpacing', 'wordSpacing']) {
+            if (typeof s[prop] === 'number') {
+              s[prop] = (s[prop] as number) * scale
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // `element(#id)` in backgrounds and masks draws the element with that id.
+  const elements = context.elements
+  if (elements) {
+    if (typeof props?.id === 'string') elements.nodes.set(props.id, node)
+    let refers = false
+    for (const layers of [
+      computedStyle.backgroundImage,
+      computedStyle.maskImage,
+    ]) {
+      if (!Array.isArray(layers)) continue
+      for (const layer of layers as { image?: string }[]) {
+        const reference = layer?.image && getElementReference(layer.image)
+        if (reference) {
+          elements.referenced.add(reference)
+          refers = true
+        }
+      }
+    }
+    if (refers) {
+      computedStyle._elements = newInheritableStyle._elements =
+        elements as unknown as string
+    }
+  }
+
+  // `--satori-long-shadow` is cast by the glyphs of the element and of its
+  // descendants, which inherit it, and by the element's own box where it's
+  // set, like `text-shadow` and `box-shadow`.
+  if (
+    computedStyle[LONG_SHADOW] &&
+    computedStyle[LONG_SHADOW] !== inheritedStyle[LONG_SHADOW]
+  ) {
+    computedStyle._boxLongShadow = computedStyle[LONG_SHADOW]
+  }
+
+  // A vertical `writing-mode`: the content is laid out horizontally in a box
+  // of its own, turned by 90°, and the element takes the turned size, from
+  // the first pass, where it's auto.
+  const writingMode = computedStyle.writingMode as string | undefined
+  if (
+    writingMode &&
+    /^(vertical|sideways)-(rl|lr)$/.test(writingMode) &&
+    context.vertical &&
+    children !== undefined &&
+    children !== null
+  ) {
+    const sizes = context.vertical.sizes?.get(id)
+    const autoWidth = !style?.width || style.width === 'auto'
+    const autoHeight = !style?.height || style.height === 'auto'
+    // A height in px is known now, so the content wraps in it in the first
+    // pass too, and the element gets the right width.
+    const num = (v: unknown) => (typeof v === 'number' ? v : 0)
+    const knownInlineSize =
+      typeof computedStyle.height === 'number'
+        ? computedStyle.height -
+          (computedStyle.boxSizing === 'border-box'
+            ? num(computedStyle.paddingTop) +
+              num(computedStyle.paddingBottom) +
+              num(computedStyle.borderTopWidth) +
+              num(computedStyle.borderBottomWidth)
+            : 0)
+        : undefined
+    if (sizes) {
+      if (autoWidth) node.style.width = sizes.width
+      if (autoHeight) node.style.height = sizes.height
+    }
+    if (computedStyle.position === 'static' || !computedStyle.position) {
+      computedStyle.position = 'relative'
+    }
+    const container: Record<string, unknown> = {}
+    for (const prop of [
+      'display',
+      'flexDirection',
+      'flexWrap',
+      'alignItems',
+      'alignContent',
+      'justifyContent',
+      'gap',
+      'rowGap',
+      'columnGap',
+    ]) {
+      if (style?.[prop] !== undefined) container[prop] = style[prop]
+    }
+    const inner = {
+      type: 'div',
+      key: null,
+      props: {
+        [VERTICAL_PROP]: id,
+        style: {
+          display: 'flex',
+          ...container,
+          // The content is horizontal, in the turned box.
+          writingMode: 'horizontal-tb',
+          position: 'absolute',
+          // At the content box.
+          left:
+            typeof computedStyle.paddingLeft === 'number'
+              ? computedStyle.paddingLeft
+              : 0,
+          top:
+            typeof computedStyle.paddingTop === 'number'
+              ? computedStyle.paddingTop
+              : 0,
+          // The inline size is the element's height.
+          width: knownInlineSize ?? sizes?.inlineSize ?? 'max-content',
+          transformOrigin: '0 0',
+          // `sideways-lr` reads from the bottom up; the others from the top
+          // down, with the lines from the right.
+          transform:
+            writingMode === 'sideways-lr'
+              ? 'rotate(-90deg) translateX(-100%)'
+              : 'rotate(90deg) translateY(-100%)',
+        },
+        children,
+      },
+    }
+    children = inner as unknown as typeof children
+    context.vertical.elements.set(id, {
+      node,
+      autoWidth,
+      autoHeight,
+    })
+  }
+  if (props?.[VERTICAL_PROP] !== undefined && context.vertical) {
+    const outer = context.vertical.elements.get(props[VERTICAL_PROP])
+    if (outer) outer.inner = node
+  }
+
   // For the `ch` unit of descendants and of later properties, in the font of
   // the element.
   const chRatio = font.getChRatio(computedStyle as any)
@@ -633,6 +799,31 @@ export default async function* layout(
 
   if (computedStyle.maskImage) {
     newInheritableStyle._inheritedMaskId = `satori_mi-${id}`
+  }
+
+  // A filter or a warp applies to the element and its descendants first, and
+  // the `overflow`, `clip-path` and masks of its ancestors clip the result,
+  // e.g. a blur is cut sharply at the edge of an ancestor with
+  // `overflow: hidden`. So the element and its descendants are drawn without
+  // the ancestors' clip, and the clip is applied to the filtered group.
+  const hasFilterEffect =
+    !!(computedStyle._filters as unknown as unknown[] | undefined)?.length ||
+    !!computedStyle[WARP]
+  const hoistedClip =
+    hasFilterEffect &&
+    (computedStyle._inheritedClipPathId || computedStyle._inheritedMaskId)
+      ? {
+          clipPathId: computedStyle._inheritedClipPathId as string | undefined,
+          maskId: computedStyle._inheritedMaskId as string | undefined,
+        }
+      : undefined
+  if (hoistedClip) {
+    computedStyle._inheritedClipPathId = undefined
+    computedStyle._inheritedMaskId = undefined
+    if (newInheritableStyle._inheritedClipPathId === hoistedClip.clipPathId)
+      newInheritableStyle._inheritedClipPathId = undefined
+    if (newInheritableStyle._inheritedMaskId === hoistedClip.maskId)
+      newInheritableStyle._inheritedMaskId = undefined
   }
 
   // Fixed descendants are clipped by their containing block, and by the
@@ -875,6 +1066,11 @@ export default async function* layout(
       inline: childInline,
       computeLayout: context.computeLayout,
       containers: context.containers,
+      textFit: context.textFit,
+      outlines: context.outlines,
+      elementId: typeof props?.id === 'string' ? props.id : undefined,
+      vertical: context.vertical,
+      elements: context.elements,
     })
     if (canLoadAdditionalAssets) {
       segmentsMissingFont.push(...(((await iter.next()).value as any) || []))
@@ -1400,6 +1596,19 @@ export default async function* layout(
     }
   }
 
+  if (result && hoistedClip) {
+    result = buildXMLString(
+      'g',
+      {
+        'clip-path': hoistedClip.clipPathId
+          ? `url(#${hoistedClip.clipPathId})`
+          : undefined,
+        mask: hoistedClip.maskId ? `url(#${hoistedClip.maskId})` : undefined,
+      },
+      result
+    )
+  }
+
   if (result && transformState.projection && !isInheritingTransform) {
     result = context.projectPlane(result, {
       matrix: transformState.projection,
@@ -1431,6 +1640,16 @@ export default async function* layout(
       },
       result
     )
+  }
+
+  // An element that `element()` refers to is in a group that's drawn again.
+  if (
+    typeof props?.id === 'string' &&
+    context.elements?.referenced.has(props.id) &&
+    context.elements.nodes.get(props.id) === node
+  ) {
+    context.elements.positions.set(props.id, [left, top])
+    result = buildXMLString('g', { id: getElementGroupId(props.id) }, result)
   }
 
   if (plane) {

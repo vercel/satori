@@ -71,6 +71,8 @@ describe('Satori filter functions', () => {
     ['dilation', '--satori-dilate(3px)'],
     ['posterization', '--satori-posterize(3)'],
     ['a threshold', '--satori-threshold(0.5)'],
+    ['misregistration', '--satori-misregister(5px 30deg #e5322b)'],
+    ['rough edges', '--satori-roughen(2px 4px 3)'],
   ]
 
   for (const [name, filter] of cases) {

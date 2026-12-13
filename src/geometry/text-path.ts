@@ -24,6 +24,8 @@ import {
 export const TEXT_PATH = '--satori-text-path'
 export const TEXT_PATH_START = '--satori-text-path-start'
 export const TEXT_PATH_SIDE = '--satori-text-path-side'
+export const TEXT_PATH_CORNERS = '--satori-text-path-corners'
+export const TEXT_PATH_OFFSET = '--satori-text-path-offset'
 
 export interface Box {
   left: number
@@ -57,7 +59,8 @@ export function parseTextPathShape(
   value: string,
   box: Box,
   fontSize: number,
-  style: Record<string, string | number>
+  style: Record<string, string | number>,
+  outlines?: Map<string, string>
 ): string | undefined {
   value = value.trim()
   if (!value || value === 'none') return
@@ -130,6 +133,83 @@ export function parseTextPathShape(
     return `M${cx} ${cy - ry}A${rx} ${ry} 0 1 1 ${cx} ${
       cy + ry
     }A${rx} ${ry} 0 1 1 ${cx} ${cy - ry}Z`
+  }
+  if (name === 'outline') {
+    // `outline(#<id> [contour <n>])`: a contour of the glyphs of the element
+    // with that `id`, drawn before, the first by default. Contours run
+    // clockwise from their top, like `circle()`, so text stands outside.
+    const m = args.match(/^#([^\s]+)(?:\s+contour\s+(\d+))?$/i)
+    if (!m) throw invalid()
+    const outline = outlines?.get(m[1])
+    if (!outline) {
+      throw new Error(
+        `\`outline(#${m[1]})\` in \`${TEXT_PATH}\` needs an element with that id, with text, drawn before it.`
+      )
+    }
+    const polygons = flatten(parsePath(outline), 0.1).filter(
+      (p) => p.length > 2
+    )
+    const index = (m[2] ? Number(m[2]) : 1) - 1
+    if (!polygons[index]) throw invalid()
+    // Without repeated points, such as the contour's closing point: rotated
+    // to the middle, a zero-length segment would break the curve's normals.
+    let points = polygons[index].filter((p, i, all) => {
+      const q = all[(i + 1) % all.length]
+      return Math.abs(p[0] - q[0]) > 1e-3 || Math.abs(p[1] - q[1]) > 1e-3
+    })
+    if (points.length < 3) throw invalid()
+    let area = 0
+    for (let i = 0; i < points.length; i++) {
+      const [x0, y0] = points[i]
+      const [x1, y1] = points[(i + 1) % points.length]
+      area += x0 * y1 - x1 * y0
+    }
+    // Clockwise on screen, where y points down, has a positive area.
+    if (area < 0) points = [...points].reverse()
+    let top = 0
+    for (let i = 1; i < points.length; i++) {
+      if (points[i][1] < points[top][1]) top = i
+    }
+    points = [...points.slice(top), ...points.slice(0, top)]
+    return `M${points.map(([x, y]) => `${x} ${y}`).join('L')}Z`
+  }
+  if (name === 'inset' || name === 'rect') {
+    // `inset(<top> <right> <bottom> <left> round <radius>)` is inset from the
+    // edges, `rect()` has the offsets of its edges from the top and left
+    // edges, like with `clip-path`. Both start at the middle of the top edge
+    // and run clockwise.
+    const [offsets, round] = args.split(/\s+round\s+/i)
+    const tokens = splitEffects(offsets || '', /\s/).filter(Boolean)
+    if (!tokens.length || tokens.length > 4) throw invalid()
+    const [t, r = t, b = t, l = r] = tokens
+    let x0: number, y0: number, x1: number, y1: number
+    if (name === 'inset') {
+      x0 = box.left + length(l, box.width)
+      y0 = box.top + length(t, box.height)
+      x1 = box.left + box.width - length(r, box.width)
+      y1 = box.top + box.height - length(b, box.height)
+    } else {
+      const edge = (token: string, basis: number, auto: number) =>
+        token === 'auto' ? auto : length(token, basis)
+      y0 = box.top + edge(t, box.height, 0)
+      x1 = box.left + edge(r, box.width, box.width)
+      y1 = box.top + edge(b, box.height, box.height)
+      x0 = box.left + edge(l, box.width, 0)
+    }
+    if (!(x1 > x0) || !(y1 > y0)) throw invalid()
+    const radius = Math.min(
+      round ? length(round.trim().split(/\s+/)[0], box.width) : 0,
+      (x1 - x0) / 2,
+      (y1 - y0) / 2
+    )
+    const k = Math.max(radius, 0)
+    const cx = (x0 + x1) / 2
+    const arc = (x: number, y: number) =>
+      k ? `A${k} ${k} 0 0 1 ${x} ${y}` : ''
+    return (
+      `M${cx} ${y0}H${x1 - k}${arc(x1, y0 + k)}V${y1 - k}${arc(x1 - k, y1)}` +
+      `H${x0 + k}${arc(x0, y1 - k)}V${y0 + k}${arc(x0 + k, y0)}Z`
+    )
   }
   throw new Error(`Unsupported \`${name}()\` in \`${TEXT_PATH}\`.`)
 }
@@ -263,6 +343,13 @@ export interface TextPathOptions {
   start: string
   /** `right` runs the curve backwards. */
   side: string
+  /** `avoid` moves words that would turn a corner past it. */
+  corners?: string
+  /** Moves the curve along its normal, towards the side the glyphs stand
+   * on: out of a clockwise shape. */
+  offset?: number
+  /** The outlines to find words in, if there are more than `outline`. */
+  words?: string
   /** The point of each line placed at the start: its left edge, center or right edge. */
   anchorX: number
   /** The baselines of the lines, top to bottom. */
@@ -271,48 +358,32 @@ export interface TextPathOptions {
   style: Record<string, string | number>
 }
 
-/** Glyph outlines (path data) set along the curve. */
-export function setOnPath(outline: string, options: TextPathOptions): string {
-  if (!outline.trim()) return outline
-  const curve = curveOf(options.curve, options.side === 'right')
-  if (!curve || !options.baselines.length) return outline
-  const total = curve.lengths[curve.lengths.length - 1]
-  const start =
-    lengthToNumber(
-      options.start || '0',
-      options.fontSize,
-      total,
-      options.style,
-      true
-    ) || 0
-  const first = options.baselines[0]
+type Contour = ReturnType<typeof contours>[number]
 
-  // Each contour on the line whose baseline is nearest below its middle.
-  const all = contours(outline)
-  const lineOf = (c: typeof all[number]) => {
+/**
+ * The glyphs of each line, by line index: contours of a line overlapping
+ * horizontally by a third of the narrower one, or one inside the other, on
+ * the line whose baseline is nearest to their middle.
+ */
+function glyphsByLine(outline: string, baselines: number[]) {
+  const lineOf = (c: Contour) => {
     const middle = (c.y0 + c.y1) / 2
     let best = 0
-    for (let i = 0; i < options.baselines.length; i++) {
-      if (
-        Math.abs(options.baselines[i] - middle) <
-        Math.abs(options.baselines[best] - middle)
-      )
+    for (let i = 0; i < baselines.length; i++) {
+      if (Math.abs(baselines[i] - middle) < Math.abs(baselines[best] - middle))
         best = i
     }
     return best
   }
-
-  // Glyphs: contours of a line overlapping horizontally by a third of the
-  // narrower one, or one inside the other.
-  const lines = new Map<number, typeof all>()
-  for (const c of all) {
+  const lines = new Map<number, Contour[]>()
+  for (const c of contours(outline)) {
     const line = lineOf(c)
     lines.set(line, [...(lines.get(line) || []), c])
   }
-  let result = ''
+  const result = new Map<number, Contour[][]>()
   for (const [line, list] of lines) {
     list.sort((a, b) => a.x0 - b.x0)
-    const glyphs: typeof all[] = []
+    const glyphs: Contour[][] = []
     for (const c of list) {
       const glyph = glyphs[glyphs.length - 1]
       if (glyph) {
@@ -326,18 +397,157 @@ export function setOnPath(outline: string, options: TextPathOptions): string {
       }
       glyphs.push([c])
     }
+    result.set(line, glyphs)
+  }
+  return result
+}
+
+const extent = (glyph: Contour[]) => [
+  Math.min(...glyph.map((g) => g.x0)),
+  Math.max(...glyph.map((g) => g.x1)),
+]
+
+/**
+ * Words of a line, as horizontal extents: glyphs split by gaps wider than a
+ * fifth of the font size, and than twice the usual gap, for spaced letters.
+ */
+function wordsOf(glyphs: Contour[][], fontSize: number) {
+  const extents = glyphs.map(extent).sort((a, b) => a[0] - b[0])
+  const gaps = extents
+    .slice(1)
+    .map(([x0], i) => x0 - extents[i][1])
+    .sort((a, b) => a - b)
+  const usual = gaps.length ? gaps[gaps.length >> 1] : 0
+  const threshold = Math.max(fontSize * 0.2, usual * 2)
+  const words: [number, number][] = []
+  for (const [x0, x1] of extents) {
+    const word = words[words.length - 1]
+    if (word && x0 - word[1] <= threshold) word[1] = Math.max(word[1], x1)
+    else words.push([x0, x1])
+  }
+  return words
+}
+
+/**
+ * The corners of a curve, as ranges of distance along it: where it turns by
+ * more than 45° within `window`, e.g. a sharp corner or a tight round one.
+ */
+function cornersOf(curve: Curve, window: number) {
+  const { points, lengths, closed } = curve
+  const n = points.length
+  const turns: { s: number; angle: number }[] = []
+  for (let i = closed ? 0 : 1; i < n - 1; i++) {
+    const prev = points[i > 0 ? i - 1 : n - 2]
+    const next = points[i + 1]
+    const a = Math.atan2(points[i][1] - prev[1], points[i][0] - prev[0])
+    const b = Math.atan2(next[1] - points[i][1], next[0] - points[i][0])
+    let angle = b - a
+    while (angle > Math.PI) angle -= 2 * Math.PI
+    while (angle < -Math.PI) angle += 2 * Math.PI
+    if (Math.abs(angle) > 0.01) turns.push({ s: lengths[i], angle })
+  }
+  const corners: [number, number][] = []
+  let i = 0
+  while (i < turns.length) {
+    let j = i
+    let total = turns[i].angle
+    while (j + 1 < turns.length && turns[j + 1].s - turns[i].s <= window) {
+      j++
+      total += turns[j].angle
+    }
+    if (Math.abs(total) > Math.PI / 4) {
+      corners.push([turns[i].s, turns[j].s])
+      i = j + 1
+    } else {
+      i++
+    }
+  }
+  return corners
+}
+
+/**
+ * How far each word of a line moves along the curve so that none turns a
+ * corner: a word that would is moved past it, with the words after it.
+ */
+function cornerShifts(
+  words: [number, number][],
+  path: Curve,
+  begin: number,
+  anchorX: number,
+  fontSize: number
+) {
+  const total = path.lengths[path.lengths.length - 1]
+  // A round corner counts while its radius is under about 2.5em: a word set
+  // around it would visibly bend.
+  const corners = cornersOf(path, fontSize * 2)
+  const pad = fontSize * 0.15
+  const shifts: number[] = []
+  let shift = 0
+  for (const [x0, x1] of words) {
+    for (let tries = 0; tries < corners.length + 1; tries++) {
+      const s0 = begin + x0 - anchorX + shift
+      const s1 = s0 + (x1 - x0)
+      let moved = false
+      for (const [c0, c1] of corners) {
+        // Corners again on each turn around a closed curve.
+        const turns = path.closed ? Math.floor((s0 - c1 - pad) / total) + 1 : 0
+        const offset = turns * total
+        if (s0 < c1 + offset + pad && s1 > c0 + offset - pad) {
+          shift += c1 + offset + pad - s0
+          moved = true
+          break
+        }
+      }
+      if (!moved) break
+    }
+    shifts.push(shift)
+  }
+  return shifts
+}
+
+/** Glyph outlines (path data) set along the curve. */
+export function setOnPath(outline: string, options: TextPathOptions): string {
+  if (!outline.trim()) return outline
+  const base = curveOf(options.curve, options.side === 'right')
+  if (!base || !options.baselines.length) return outline
+  // The normal of `parallel()` points to the glyphs' feet.
+  const curve = options.offset ? parallel(base, -options.offset) : base
+  const total = curve.lengths[curve.lengths.length - 1]
+  const start =
+    lengthToNumber(
+      options.start || '0',
+      options.fontSize,
+      total,
+      options.style,
+      true
+    ) || 0
+  const first = options.baselines[0]
+  const avoidCorners = options.corners === 'avoid'
+  const wordLines = avoidCorners
+    ? glyphsByLine(options.words || outline, options.baselines)
+    : undefined
+
+  let result = ''
+  for (const [line, glyphs] of glyphsByLine(outline, options.baselines)) {
     const baseline = options.baselines[line]
     // Each line on its own parallel curve, starting at the same fraction of it.
     const path = parallel(curve, baseline - first)
     const scale = path.lengths[path.lengths.length - 1] / total
+    const begin = start * scale
+    const words = wordLines?.get(line)
+      ? wordsOf(wordLines.get(line)!, options.fontSize)
+      : []
+    const shifts = words.length
+      ? cornerShifts(words, path, begin, options.anchorX, options.fontSize)
+      : []
     for (const glyph of glyphs) {
-      const center =
-        (Math.min(...glyph.map((g) => g.x0)) +
-          Math.max(...glyph.map((g) => g.x1))) /
-        2
+      const [x0, x1] = extent(glyph)
+      const center = (x0 + x1) / 2
+      const word = words.findIndex(([a, b]) => center >= a && center <= b)
+      const shift = word >= 0 ? shifts[word] : 0
       const [point, tangent] = pointAt(
         path,
-        start * scale + (center - options.anchorX)
+        begin + (center - options.anchorX) + shift
       )
       const normal: Point = [-tangent[1], tangent[0]]
       const place = ([x, y]: Point): Point => {
