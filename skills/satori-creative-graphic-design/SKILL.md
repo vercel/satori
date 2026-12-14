@@ -1,9 +1,11 @@
 ---
-name: satori-poster
-description: Design an Open Graph image, social card or banner with Satori as a bold, tasteful typographic poster that serves the brief's goal, instead of a templated card. Finds the core idea, collides it with a randomly drawn world from another field, reduces it to one big metaphor made of type and simple shapes, chooses a style (Swiss, risograph, vintage, glass, soft focus, pixel, ASCII, dither, glitch and more) and a palette from presets or the brand's colors, constructs the sheet, and polishes it, building with Satori and its SVG-only extensions (--satori-text-path, --satori-text-fit, --satori-warp, --satori-long-shadow, --satori- filters, element()). Use when an image should look designed, when a card looks generic, or when the user asks for something bolder.
+name: satori-creative-graphic-design
+description: Creative graphic design for images made with Satori, like Open Graph images, social cards and banners: a bold, tasteful typographic design that serves the brief's goal, in the spirit of the best posters, instead of a templated card. Finds the core idea, collides it with a randomly drawn world from another field, reduces it to one big metaphor made of type and simple shapes, chooses a style (Swiss, risograph, vintage, glass, soft focus, pixel, ASCII, dither, glitch and more) and a palette from presets or the brand's colors, constructs the sheet, and polishes it, building with Satori and its extensions (see the satori skill). Use when an image should look designed, when a card looks generic, or when the user asks for something bolder.
 ---
 
-# Satori posters
+# Creative graphic design with Satori
+
+This skill is about the design; the [satori](../satori/SKILL.md) skill is the technical reference for Satori, its CSS and its extensions. Read both.
 
 Treat the card as a poster that happens to be 1200×630: one idea, stated as one big metaphor, made of type and a few simple shapes. Work like the typographic poster designers (Müller-Brockmann and the Swiss, Crouwel and the Dutch, Tanaka and the Japanese, the Constructivists, Rand for wit), with pure graphic design: type as the image, scale, layering, contrast, color and wit. Not illustration.
 
@@ -91,7 +93,7 @@ Then **choose a style and a palette** for it, and add them to the sentence (*…
 **Type.** A classic face from [fonts.md](fonts.md), at most two families, never a themed one: the shapes carry the world, not the font. The taste is in the setting:
 
 - Tight but not touching (−0.02 to −0.04em at display sizes), line height 0.85–0.92 for stacked lines, kerning checked at display size.
-- **Set each display line to the measure** (`--satori-text-fit`), so the stack is flush on both sides and short words get huge.
+- **Set each display line to the measure** (`textFit: 'grow per-line-all'`), so the stack is flush on both sides and short words get huge.
 - **Width by word count**: long words in a heavy condensed face, one or two short words in a wide one.
 - **Weights at the extremes**: the heaviest for display against regular or light text. One serif line inside heavy grotesk is a good second voice.
 - **Break a word only at a syllable, in reading order** (DE / SIGN, not DES / IGN), and only if it still reads in under a second at 300px wide. If it doesn't, don't break it.
@@ -113,7 +115,7 @@ Fetch fonts with `node <this skill>/scripts/font.mjs "Inter Tight" 400 900`, whi
 
 ### 5. Make, look, iterate, polish
 
-Read [techniques.md](techniques.md) once before building; skip the full Satori docs unless a render fails.
+Read the [satori](../satori/SKILL.md) skill and its [extensions](../satori/extensions.md) for how Satori works, then [techniques.md](techniques.md) for how to make the devices; open Satori's README or spec only when a render fails.
 
 Build the best one or two ideas roughly, render to PNG and **look at it**; never judge from the code. Keep one and improve it in up to three rounds, each making the metaphor stronger. One round goes twice as far: bigger, more cropped, one more layer acting on the big form, the information pulled into the shapes. Most first drafts are too timid and too empty.
 

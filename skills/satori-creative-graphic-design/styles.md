@@ -30,7 +30,7 @@ Write the style in the metaphor sentence: *core idea × world, by verb, as form,
 Flat color, a grid, big type. The default when nothing else fits better.
 
 - **Palettes:** print presets 1–8, color fields 9–15, or the brand's colors.
-- **Recipe:** flat fills only; `--satori-text-fit` for display lines; overprint with `mixBlendMode: 'multiply'`.
+- **Recipe:** flat fills only; `textFit` for display lines; overprint with `mixBlendMode: 'multiply'`.
 - **Finish:** grain at most (`--satori-noise(0.08 1px)` on the root).
 - **Watch:** no gradients, glows or shadows.
 
@@ -59,7 +59,7 @@ Two bright inks that don't quite line up, with grain.
 Tone made of dots, like newsprint or a screened photograph.
 
 - **Palettes:** any print preset; vintage 22.
-- **Recipe:** a radial or linear gradient in black, with `filter: '--satori-halftone(10px 45deg #0A0A0A)'`. Coarse cells (14px and up) read as an image, fine ones (6px and down) as tone. For a photo, `grayscale(1) contrast(1.3)` before the halftone.
+- **Recipe:** a radial or linear gradient in black, with `filter: '--satori-halftone(10px 45deg #0A0A0A)'`. Coarse cells (14px and up) read as an image, fine ones (6px and down) as tone. `line` (`--satori-halftone(6px 30deg line #0A0A0A)`) reads as engraving. Two inks: the same shape twice, screened at 15deg and 75deg in two colors, overprinted with `mixBlendMode: 'multiply'`. For a photo, `grayscale(1) contrast(1.3)` before the halftone.
 - **Watch:** about 35% grey for separate dots; mid grey joins into a checkerboard.
 
 ## 5. Vintage
