@@ -27,11 +27,25 @@ Structural techniques must carry the idea: if you can remove one and the idea st
 - **Outline and fill**: `WebkitTextStroke` with a transparent `color` for outline type.
 - **Knockout**: `backgroundClip: 'text'` with a background image or color on the text, or a field with `maskImage`.
 - **Word as a window or a pattern**: draw the word once with an `id` (off the canvas if it shouldn't show), then `maskImage: 'element(#word)'` with `maskSize: '100% 100%'` on a field, photo or pattern, or `backgroundImage: 'element(#word)'` to tile it.
-- **Frosted pane**: `backdropFilter: 'blur(24px) saturate(1.6)'` with a light translucent fill (`rgba(255,255,255,0.1)`) and a 1px `rgba(255,255,255,0.35)` border on a plane over type or color. Big blurred color fields behind it (`filter: 'blur(60px)'` on circles) give it light to bend. The pane's own type stays solid.
 - **Half visible**: a parent with `overflow: hidden` and the word offset inside it; or `clipPath`.
 - **Echo**: copies of an element behind it with falling `opacity`.
 - **Reflection**: a copy with `transform: scaleY(-1)` and a `maskImage` gradient.
 - **Gradients** are sources for halftones, dithers, ASCII and fades, rarely a look of their own.
+
+## Glass and soft light
+
+**Soft forms** (clouds, mist, smoke, light): overlapping circles and ellipses of different sizes in one container, blurred together by a radius of a third of the smallest or more; or radial gradients for light. A single blurred bar or pill reads as a soft rectangle, not a cloud.
+
+Glass needs something behind it to change: big type, a photo, color fields, soft forms. Over a flat ground it's invisible. A 1px light border and an inset highlight (`boxShadow: 'inset 1px 2px 3px rgba(255,255,255,0.7)'`) make the rim; the pane's own type stays solid.
+
+- **Frosted pane**: `backdropFilter: 'blur(24px) saturate(1.6)'`, a 10% white fill, a 1px `rgba(255,255,255,0.35)` border. Big blurred color fields behind (`filter: 'blur(60px)'` on circles) give it light.
+- **Clear lens**: `backdropFilter: '--satori-lens(24px) blur(1px)'` on a capsule or rounded box: what's behind bends at the rim. A band of half the height (`--satori-lens(24px 60px)` on a 120px capsule) bends it across like a cylinder; on a circle with a band of its radius it's a magnifier. Blur after the lens smooths the moved pixels.
+- **Fluted glass**: a row of strips 20–40px wide, each `backdropFilter: '--satori-lens(12px <half the width>) blur(1.5px)'` with a hairline light border on one side.
+- **Clear window into fog**: draw the scene twice, the same component at the same coordinates: once blurred as the background, once sharp inside the glass (a parent with the glass's shape and `overflow: hidden`, the scene offset by minus its position). Glass that reveals instead of frosting; add `--satori-lens()` on a child the glass's size to bend it at the rim.
+- **Frost that grows**: `backdropFilter: '--satori-progressive-blur(18px 90deg)'` on the pane: clear at one end, frosted at the other.
+- **Prism edge**: `backdropFilter: '--satori-lens(10px 40px) --satori-chromatic-aberration(6px 0deg)'`.
+- **Light through frost**: a bright word with `--satori-glow()` behind a frosted pane.
+- **Glass letters**: the word as a mask (`maskImage: 'element(#word)'`) on a copy of the field that's shifted a few pixels and brightened (`filter: 'brightness(1.3) saturate(1.3)'`), with the word's outline in a light `WebkitTextStroke` on top.
 
 ## Lines, rules and marks
 

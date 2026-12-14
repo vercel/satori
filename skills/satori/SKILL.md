@@ -1,6 +1,6 @@
 ---
 name: satori
-description: Build and fix images rendered with Satori, like Open Graph images, social cards and banners, from JSX and CSS. Covers the API, fonts, supported CSS and its gotchas, rendering to PNG, and Satori's CSS extensions (--satori-text-path, --satori-warp, --satori-long-shadow, element(), and --satori- filter functions such as halftone, dither, pixelate and ascii). Use when writing or changing code that calls `satori()`, `ImageResponse` or `@vercel/og`, when an image renders differently than expected, or when another Satori skill needs the technical reference.
+description: Build and fix images rendered with Satori, like Open Graph images, social cards and banners, from JSX and CSS. Covers the API, fonts, supported CSS and its gotchas, rendering to PNG, and Satori's CSS extensions (--satori-text-path, --satori-warp, --satori-long-shadow, element(), and --satori- filter functions such as halftone, dither, pixelate, ascii, palette, scanlines, glow and lens). Use when writing or changing code that calls `satori()`, `ImageResponse` or `@vercel/og`, when an image renders differently than expected, or when another Satori skill needs the technical reference.
 ---
 
 # Satori
@@ -63,10 +63,10 @@ Satori adds custom properties and filter functions for what CSS can't draw, all 
 | `--satori-text-path` and its `-start`, `-side`, `-corners`, `-offset` | Sets text along a circle, ellipse, rectangle, path, or another element's glyph outlines |
 | `--satori-warp` | Bends everything an element draws: `arc()`, `arch()`, `bulge()`, `wave()`, `twist()`, `perspective()` |
 | `--satori-long-shadow` | Solid or fading extrusion of text, and of boxes where it's set |
-| `--satori-halftone()`, `--satori-dither()`, `--satori-pixelate()`, `--satori-ascii()` | Screens and bitmaps: dots or lines at any angle, ordered dither, blocks, ASCII art |
+| `--satori-halftone()`, `--satori-dither()`, `--satori-pixelate()`, `--satori-ascii()`, `--satori-palette()` | Screens and bitmaps: dots or lines at any angle, ordered dither, square or wide blocks, ASCII art, fixed hardware palettes (`c64`, `game-boy`, …) |
 | `--satori-noise()`, `--satori-gradient-map()`, `--satori-threshold()`, `--satori-posterize()` | Grain and tone |
 | `--satori-misregister()`, `--satori-roughen()`, `--satori-erode()`, `--satori-dilate()` | Print plates and edges |
-| `--satori-motion-blur()`, `--satori-progressive-blur()`, `--satori-chromatic-aberration()`, `--satori-vignette()`, `--satori-glitch()` | Lenses, motion and signals |
+| `--satori-motion-blur()`, `--satori-progressive-blur()`, `--satori-chromatic-aberration()`, `--satori-vignette()`, `--satori-glitch()`, `--satori-scanlines()`, `--satori-glow()`, `--satori-lens()` | Lenses, glass, motion, screens and signals |
 
 Read [extensions.md](extensions.md) for the syntax, defaults and gotchas of each before using it.
 

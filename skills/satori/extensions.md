@@ -61,12 +61,16 @@ They go in `filter` or `backdropFilter`, alone or with standard functions, appli
 | `--satori-threshold()` | `[ <number> \| <percentage> ]?` | `0.5` |
 | `--satori-misregister()` | `[ <length> <angle>? ]? <color>?` | `4px 45deg #00aeef` |
 | `--satori-roughen()` | `[ <length> <length>? <integer>? ]?` (amount, size, seed) | `1px 3px 0` |
-| `--satori-pixelate()` | `<length>?` | `8px` |
+| `--satori-pixelate()` | `[ <length> <length>? ]?` (width, height) | `8px`, square |
 | `--satori-dither()` | `<length>? <color>?` | `2px black` |
 | `--satori-ascii()` | `<length>? <string>? <color>?` (cell width, ramp light to dark, color) | `10px " .:-=+*#%@" black` |
 | `--satori-vignette()` | `<number>? <color>?` | `0.5 black` |
 | `--satori-glitch()` | `[ <length> <length>? <integer>? ]?` (shift, band height, seed) | `12px 8px 0` |
 | `--satori-progressive-blur()` | `[ <length> <angle>? ]?` | `8px 180deg` |
+| `--satori-palette()` | `[ <palette-name> \| <color> ]# [ dither <length>? ]?`; names: `c64`, `game-boy`, `cga`, `ega`, `zx-spectrum`, `teletext`, `pico-8`, `mono` | no dither; `2px` with `dither` |
+| `--satori-scanlines()` | `[ <length> <number>? ]?` (period, darkening) | `3px 0.4` |
+| `--satori-glow()` | `[ <length> <number>? ]? <color>?` (radius, amount, tint) | `8px 0.6`, own colors |
+| `--satori-lens()` | `[ <length> <length>? ]?` (depth, band) | `16px`, a quarter of the shorter side |
 
 Behavior and gotchas:
 
@@ -77,7 +81,11 @@ Behavior and gotchas:
 - **Pixelate, dither, ASCII sizes** are rounded to odd pixels (dither from 3px), so each block or cell has a middle pixel to sample.
 - **ASCII** draws a built-in 5×7 pixel font, not your fonts, so a ramp may only use space and `` .,:;'`-_~=+*^!|/\<>[]il1o0xX?#%&$8BMW@█ ``, at least two of them; anything else throws. Quote the ramp. Cells are 4/3 as tall as wide.
 - **Vignette** spans the element's border box; what the element draws outside it isn't darkened. Progressive blur grows across the border box too. It multiplies, so a transparent element stays transparent.
-- **Reach:** blurs reach three times their radius past the element (progressive blur too); glitch and roughen reach their amount. Give them room or let the image crop them.
+- **Palette** snaps every color to the nearest palette color (lightness counts most, so grays stay gray) and keeps alpha. Put it last, after pixelate or other filters, so the result has only those colors; anything after it (blur, glow) adds new ones. The built-in palettes are the machines' published colors. `dither` patterns areas between two palette colors; a large element of a flat in-between color becomes all pattern, so use it on photos and gradients, or pick colors that are in the palette.
+- **Scanlines** darken between lines on any element; on a light page they read as a texture, on a dark screen as a CRT. Lines 3–4px apart read at OG size; 2px turns to gray in a thumbnail.
+- **Glow** adds light from bright parts only, so dark parts cast nothing. With a tint, the light is the tint weighted by brightness: light type on a dark ground, then `--satori-scanlines()` after it, makes a phosphor screen.
+- **Lens** bends at the rim of the border box (not the rounded shape): within the band of each side, pixels sample up to the depth towards the inside, outside when negative. Use it in `backdropFilter` on glass, before `blur()`, which smooths the moved pixels; in `filter` it bends the element itself, and pulls content into anything clipped away at its rim (rounded corners of `overflow: hidden`), so clip in a parent instead.
+- **Reach:** blurs reach three times their radius past the element (progressive blur and glow too); glitch and roughen reach their amount. Give them room or let the image crop them.
 - **Chromatic aberration** on a full-bleed element gives the image's edges colored fringes; on a transparent element over paper, the split shows as dark fringes.
 - **Misregister** prints the element's shape again in the color, offset under it, and multiplies the element over it. On a photo it tints the whole photo.
 - **Erode and dilate** act on the whole box of opaque content: apply them to the type.

@@ -1,6 +1,6 @@
-# Forms
+# Devices
 
-Ways to arrange the image or treat the letters. The technique to make each is in brackets, see [techniques.md](techniques.md).
+How the image is made. A device is either a **form**, a way to arrange the image or treat the letters, with its technique in brackets (see [techniques.md](techniques.md)), or a **spell**, a named visual system with strict rules: a palette, a grid, a type, an era. A spell's rules, moves and recipe are in [spells.md](spells.md); read its entry before building.
 
 ## Scale and crop
 
@@ -142,17 +142,90 @@ Ways to arrange the image or treat the letters. The technique to make each is in
 118. Dithered sphere or horizon: a gradient shape in one-bit dots (dither)
 119. Fade from solid to paper: a dithered gradient across the whole sheet (dither)
 120. Focus falloff: one word sharp at one end, blurring away along the line (progressive blur)
-121. Glass pane over light: a frosted plane over big soft color fields, with a form crossing its edge (backdrop filter, blur)
-122. Slipped signal: the big word cut into bands, some slid sideways (glitch)
+121. Slipped signal: the big word cut into bands, some slid sideways (glitch)
 
 ## Layers that act on the type
 
-123. Struck through: highlighter bars of a second ink across some words of a huge stack (boxes, multiply)
-124. Split and slid: the big word cut along a line, one half shifted (overflow: hidden, two copies)
-125. Fragments on a grid: letters broken into pieces placed on a loose grid, still readable (clip-path)
-126. Two words overprinted: a second word in a second ink across the first, both huge (multiply)
-127. Text up the stems: small lines set vertically inside the strokes of a giant letter (writing mode)
-128. Filled counters: small text set inside the counters of the big letters (absolute positions, text path)
-129. Image inside the type: a photo or halftone visible only through the letters (element() mask, background-clip)
-130. Huge numeral behind dense text: a long list or paragraph laid over a giant cropped number (layout)
+122. Struck through: highlighter bars of a second ink across some words of a huge stack (boxes, multiply)
+123. Split and slid: the big word cut along a line, one half shifted (overflow: hidden, two copies)
+124. Fragments on a grid: letters broken into pieces placed on a loose grid, still readable (clip-path)
+125. Two words overprinted: a second word in a second ink across the first, both huge (multiply)
+126. Text up the stems: small lines set vertically inside the strokes of a giant letter (writing mode)
+127. Filled counters: small text set inside the counters of the big letters (absolute positions, text path)
+128. Image inside the type: a photo or halftone visible only through the letters (element() mask, background-clip)
+129. Huge numeral behind dense text: a long list or paragraph laid over a giant cropped number (layout)
 
+## Glass and light
+
+130. Glass pane over light: a frosted plane over big soft color fields, with a form crossing its edge (backdrop filter, blur)
+131. Lens over the word: a clear capsule across a giant word, the letters bending at its rim (lens)
+132. Magnifier: a round clear lens over part of the type, the letters swelling inside it (lens)
+133. Fluted glass: a panel of narrow reeded strips over the type, each strip repeating its own slice (lens, backdrop blur)
+134. Frost that grows: a pane clear at one end and frosted at the other, laid over the type (progressive blur as backdrop filter)
+135. Frosted band: a band of frost across the type, the word sharp above and below, a soft ghost inside (backdrop blur)
+136. Prism edge: a clear slab whose rim splits what's behind it into color fringes (lens, chromatic aberration as backdrop filter)
+137. Light through frost: a bright word behind a frosted pane, its light bleeding through (glow, backdrop blur)
+138. Glass letters: the big word as clear glass over a field, the field shifted and brightened inside the letters, with a bright rim (element() mask)
+
+## Spells: machines and screens
+
+139. C64: dusty purple-blue on purple-blue, chunky type, a thick screen border (spell)
+140. Game Boy: four greens, a tiny screen, soft dither (spell)
+141. ZX Spectrum: pure saturated colors, black ground, rainbow stripes (spell)
+142. DOS and CGA: cyan, magenta, white on black, or the blue text screen (spell)
+143. Teletext: eight colors on black, chunky mosaic blocks, double-height headlines (spell)
+144. Mac 1984: one bit, black on white, dither patterns as gray (spell)
+145. Terminal phosphor: one glowing color on near-black, scanlines (spell)
+146. Vector display: thin bright lines on black, glowing, no fills (spell)
+147. LCD: gray-green panel, dark segments, faint "off" segments behind (spell)
+148. Split-flap board: white or yellow letters on black tiles, each tile split by a hairline (spell)
+149. LED ticker: dots of light on black, one hot color (spell)
+150. PICO-8: a bright, friendly sixteen colors, tiny chunky art (spell)
+
+## Spells: interfaces
+
+151. System 7: black and white windows with striped title bars, 1px lines, a close box (spell)
+152. Windows 95: gray `#c0c0c0` bevels, a navy title bar, a teal desktop (spell)
+153. Platinum (Mac OS 8–9): light gray platinum, soft bevels, thin pinstripe title bars (spell)
+154. NeXTSTEP: dark gray, black title bars, beveled edges, a serious workstation (spell)
+155. Aqua (early Mac OS X): glossy gel buttons like candy, pinstripes, blue `#3d8ef7` and white (spell)
+156. Windows XP: a saturated blue title bar, a green start button, rolling green hills and blue sky (spell)
+157. Frutiger Aero: glass, water, bubbles, sky and grass, bokeh, glossy optimism of 2006–2012 (spell)
+158. Skeuomorphic iOS: linen, leather, stitching, embossed type, glossy icons (spell)
+159. Metro: flat squares of saturated color, huge light type, no chrome (spell)
+160. Material: paper surfaces stacked at elevations, bold primary color, a floating circle (spell)
+161. Liquid Glass: clear capsules floating over content, the content bending and brightening through them, bright rims that catch light (spell)
+162. Neumorphism: soft plastic, shapes pressed out of the same color as the ground (spell)
+163. Brutalist web: default browser styles: Times, blue underlined links, gray buttons, raw borders (spell)
+164. Y2K chrome: liquid metal, chrome type, iridescence (spell)
+165. TUI: panels drawn with box characters, one highlighted row, function keys at the bottom (spell)
+
+## Spells: print and paper
+
+166. Xerox zine: photocopied, high contrast, toner speckle, cut and paste (spell)
+167. Blueprint: white lines on cyan-blue, technical drawing, dimensions (spell)
+168. Thermal receipt: a narrow white strip, gray thermal print, dotted rules, a barcode (spell)
+169. Dot-matrix printout: tractor-feed paper with holes, green-bar stripes, dotted type (spell)
+170. Letterpress woodtype: huge wooden letters, uneven ink, impression into paper (spell)
+171. Fax: one bit, smeared, a header line with a number and a time (spell)
+
+## Spells: movements
+
+172. Bauhaus: circle, square, triangle; red, yellow, blue, black; type on diagonals (spell)
+173. De Stijl: black lines on a grid, rectangles of red, yellow, blue (spell)
+174. Memphis: squiggles, terrazzo confetti, clashing pastels and black, 80s (spell)
+175. Polish poster: one painterly surreal image, hand lettering, a bold idea (spell)
+176. Psychedelic 60s: warped lettering filling the space, vibrating complementary colors (spell)
+
+## Spells: systems and signage
+
+177. NASA manual (1975): clean red worm type, generous white, a strict modular grid, technical clarity (spell)
+178. Subway signage: white type on black bands, colored circles with line letters, arrows (spell)
+179. Safety card: flat illustrated steps, numbered panels, arrows, calm instruction (spell)
+180. Topographic map: contour lines, elevation tints, a north arrow, a scale bar (spell)
+
+## Spells: scenes
+
+181. Rave flyer: chrome or neon type, tight sponsor rows, smiley, acid colors on black (spell)
+182. City pop: 80s Japanese album art: pastel sunset skies, pools, palm silhouettes, clean airbrush gradients (spell)
+183. Showa matchbox: tiny printed labels, two or three spot colors, compact Japanese and English type, a central emblem (spell)

@@ -1,21 +1,19 @@
 # Styles
 
-A style is the surface the metaphor is made in: how the ink sits on the sheet. Choose one for the brief, after the metaphor and before building; don't draw it at random. Every style still follows the rest of the skill: one big metaphor, the sheet as the idea, two sizes of type, decisive crops. A style changes the surface, never the structure. A pixelated template card is still a template card.
+A style is the surface the metaphor is made in: how the ink sits on the sheet. Choose one for the brief, after the metaphor and before building, unless the drawn device is a spell: then the spell is the style. A style changes the surface, never the structure: the device still decides the composition. A pixelated template card is still a template card.
 
 **Choosing.** Ask what the subject's world would print on, and what the core idea means by its texture:
 
-- **Precision, clarity, a product that works**: Swiss print (the default).
+- **Precision, systems, information**: Swiss print.
 - **Movement, a manifesto, energy**: Constructivist.
 - **Craft, community, something made by hand**: risograph or halftone.
 - **History, heritage, a long track record, nostalgia**: vintage.
 - **Speed, depth, focus, attention**: soft focus.
-- **Layers, interfaces, light, something premium**: glass.
+- **Air, sky, water, light, layers, modern software, something premium**: glass.
 - **Code, terminals, developers, raw data**: ASCII.
 - **Games, resolution, building blocks, low-fi**: pixel.
 - **Reproduction, one-bit screens, print at scale**: dither.
 - **Failure, noise, breaking something, a hack**: glitch.
-
-Write the style in the metaphor sentence: *core idea × world, by verb, as form, in style and palette: the metaphor*.
 
 **Mixing.** One style per card. A second style may appear once, on one element, if it carries the idea (a single dithered word in a Swiss poster to say "low resolution"). Never three.
 
@@ -27,7 +25,7 @@ Write the style in the metaphor sentence: *core idea × world, by verb, as form,
 
 ## 1. Swiss print
 
-Flat color, a grid, big type. The default when nothing else fits better.
+Flat color, a grid, big type.
 
 - **Palettes:** print presets 1–8, color fields 9–15, or the brand's colors.
 - **Recipe:** flat fills only; `textFit` for display lines; overprint with `mixBlendMode: 'multiply'`.
@@ -106,8 +104,8 @@ A translucent pane over light and color: layers, interfaces, something premium.
     backdropFilter: 'blur(24px) saturate(1.6)',
   }} />
   ```
-  A big letter or shape crossing the pane's edge shows the glass: sharp outside, frosted behind it. Grain on the pane (`--satori-noise(0.06 1px)`) makes it feel like frosted glass, not a gradient.
-- **Watch:** the soft color fields are the light; the pane, its border and its type are crisp. Type on the pane in solid white or black, never translucent. One pane, maybe two; a stack of cards is a UI mock-up.
+  A big letter or shape crossing the pane's edge shows the glass: sharp outside, frosted behind it. Grain on the pane (`--satori-noise(0.06 1px)`) makes it feel like frosted glass, not a gradient. For clear glass that bends what's behind it, fluted glass or frost that grows along the pane, see Glass and soft light in [techniques.md](techniques.md).
+- **Watch:** a soft gradient alone isn't glass: at least one piece of glass (a pane, a capsule, a band, fluted strips) must cross the type or the big form and change it. The soft fields are the light; the glass's rim and its type are crisp, the type solid white or black, never translucent. One or two pieces; a stack of cards is a UI mock-up.
 
 ## 8. Pixel
 

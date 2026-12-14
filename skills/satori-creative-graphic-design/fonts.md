@@ -2,7 +2,7 @@
 
 A short list of classic faces. Masters work with a few typefaces and get everything from how they set them: scale, weight contrast, width, spacing, position. Fetch with `node <this skill>/scripts/font.mjs "Family" <weights>`.
 
-Never pick a themed face to signal the subject or the borrowed world (stencil, wood type, slab Western, blackletter, pixel, typewriter, neon, handwriting). The shapes and the composition carry the world; the type stays classic.
+Never pick a themed face to signal the subject or the borrowed world (stencil, wood type, slab Western, blackletter, pixel, typewriter, neon, handwriting). The shapes and the composition carry the world; the type stays classic. The one exception is a [spell](spells.md) whose rules name its type, such as a pixel face for an 8-bit machine or a terminal face for a CRT.
 
 **Pick the width by the words.** Long words or many lines: a heavy condensed face, so they can be set huge. One or two short words: a wide or extended face, so they fill the measure. **Pick weights at the extremes**: the heaviest for display, regular or the lightest for text; a weight cascade (100 to 900 across copies of a word) needs a family with the whole range.
 

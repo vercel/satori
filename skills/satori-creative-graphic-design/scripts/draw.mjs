@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Draws random combinations of a world, a verb, a form and three finishes from
-// worlds.md, verbs.md, devices.md and finishes.md. Colors and styles aren't
-// drawn: pick them for the brief from palettes.md and styles.md.
+// Draws the raw material for one card: one device (from devices.md: a form or
+// a spell, see spells.md), three worlds, three verbs and three finishes (from
+// worlds.md, verbs.md and finishes.md). The device is the commitment; the
+// worlds and verbs are options for the metaphor.
 //
-//   node draw.mjs [--count 5] [--part world|verb|form|finish] [--seed n] [--json]
+//   node draw.mjs [--part device|world|verb|finish] [--seed n] [--json]
 //
-// --part redraws only that part, e.g. to replace one that doesn't fit the
-// subject. --seed makes a draw repeatable.
+// --part redraws only that part. --seed makes a draw repeatable.
 
 import { readFileSync } from 'node:fs'
 import { randomInt } from 'node:crypto'
@@ -33,7 +33,6 @@ const option = (name) => {
   const i = args.indexOf(`--${name}`)
   return i === -1 ? undefined : args[i + 1]
 }
-const count = Number(option('count') ?? 5)
 const part = option('part')
 const seed = option('seed')
 
@@ -48,13 +47,13 @@ const pick = (list) => {
 }
 
 const parts = {
+  device: pool('devices.md'),
   world: pool('worlds.md'),
   verb: pool('verbs.md'),
-  form: pool('devices.md'),
   finish: pool('finishes.md'),
 }
 // How many distinct entries each part draws.
-const HOW_MANY = { finish: 3 }
+const HOW_MANY = { device: 1, world: 3, verb: 3, finish: 3 }
 
 /** `k` distinct entries, in pool order. */
 const pickSome = (list, k) => {
@@ -73,25 +72,16 @@ if (part && !parts[part]) {
 }
 const names = part ? [part] : Object.keys(parts)
 
-const draws = Array.from({ length: count }, () =>
-  Object.fromEntries(
-    names.map((name) => [name, HOW_MANY[name] ? pickSome(parts[name], HOW_MANY[name]) : pick(parts[name])])
-  )
-)
+const draw = Object.fromEntries(names.map((name) => [name, pickSome(parts[name], HOW_MANY[name])]))
 
 if (args.includes('--json')) {
-  console.log(JSON.stringify(draws, null, 2))
+  console.log(JSON.stringify(draw, null, 2))
 } else {
-  draws.forEach((draw, i) => {
-    console.log(
-      `${i + 1}. ` +
-        names
-          .map((name) => {
-            const value = draw[name]
-            const items = Array.isArray(value) ? value : [value]
-            return `${name}: ${items.map((item) => `${item.n}. ${item.name}`).join(' + ')}`
-          })
-          .join(' | ')
-    )
-  })
+  for (const name of names) {
+    console.log(`${name}:`)
+    for (const item of draw[name]) {
+      const spell = item.family.startsWith('Spells') ? ' → read its entry in spells.md' : ''
+      console.log(`  ${item.n}. ${item.name}${spell}`)
+    }
+  }
 }
