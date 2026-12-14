@@ -26,7 +26,6 @@ import { cache, inflightRequests } from './handler/image.js'
 import { buildXMLString, segment, toLayoutScale } from './utils.js'
 import { initHarfBuzz } from './harfbuzz.js'
 import { resolveBackdrops } from './builder/backdrop-filter.js'
-import { getTextFitScales, type TextFit } from './text-fit.js'
 import { getVerticalSizes, type VerticalWriting } from './writing-mode.js'
 import {
   resolveElementReferences,
@@ -208,16 +207,12 @@ export async function render(
   inflightRequests.clear()
 
   const containers: ContainerQueries = {}
-  const textFit: TextFit = { elements: new Map() }
   const vertical: VerticalWriting = { elements: new Map() }
   let pass = await layOut()
-  // `--satori-text-fit` scales font sizes, and vertical writing modes size
-  // elements, by what the first pass measured.
-  textFit.scales = getTextFitScales(textFit)
-  textFit.elements.clear()
+  // Vertical writing modes size elements by what the first pass measured.
   vertical.sizes = getVerticalSizes(vertical)
   vertical.elements.clear()
-  if (containers.queried || textFit.scales || vertical.sizes) {
+  if (containers.queried || vertical.sizes) {
     // Container queries use the content box of containers.
     containers.sizes = new Map()
     for (const [index, node] of pass.containerNodes) {
@@ -338,7 +333,6 @@ export async function render(
       floats: { found: false },
       formattingContext: 'root',
       containers: containerNodes,
-      textFit,
       vertical,
       outlines: new Map(),
       elements,

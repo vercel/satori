@@ -324,7 +324,7 @@ Satori uses [Taffy](https://github.com/DioxusLabs/taffy) to lay out Flexbox, Gri
 <tr><td><code>fontKerning</code></td><td>Supported</td><td></td></tr>
 <tr><td><code>fontVariant</code>, <code>fontVariantCaps</code>, <code>fontVariantNumeric</code>, <code>fontVariantLigatures</code>, <code>fontVariantPosition</code>, <code>fontVariantEastAsian</code>, <code>fontVariantAlternates</code>, <code>fontVariantEmoji</code></td><td>Applied with the OpenType features of the font. Small caps aren't synthesized when the font has none, <code>fontVariantAlternates</code> only supports <code>historical-forms</code>, since <code>@font-feature-values</code> isn't supported, and <code>fontVariantEmoji</code> has no effect</td><td></td></tr>
 
-<tr><td rowspan="18">Text</td></tr>
+<tr><td rowspan="19">Text</td></tr>
 <tr><td><code>direction</code></td><td>Also set by the <code>dir</code> attribute, except for <code>auto</code>. With <code>rtl</code>, flex rows, grid columns, block boxes and lines of text start at the right. Lines with inline elements in them are aligned, but their content isn't reordered yet. <code>unicodeBidi</code> isn't supported</td><td></td></tr>
 <tr><td><code>tabSize</code></td><td>Supported</td><td></td></tr>
 <tr><td><code>writingMode</code></td><td><code>vertical-rl</code>, <code>vertical-lr</code>, <code>sideways-rl</code> and <code>sideways-lr</code> lay out the element's content turned a quarter, for horizontal scripts: glyphs are always sideways, as <code>textOrientation</code> isn't supported, and lines stack from right to left with <code>vertical-lr</code> too. The element needs children, and its block size comes from a second layout pass</td><td></td></tr>
@@ -342,6 +342,7 @@ Satori uses [Taffy](https://github.com/DioxusLabs/taffy) to lay out Flexbox, Gri
 <tr><td><code>wordBreak</code></td><td><code>auto-phrase</code> is laid out like <code>normal</code></td><td></td></tr>
 <tr><td><code>overflowWrap</code></td><td>Supported, also as <code>wordWrap</code></td><td></td></tr>
 <tr><td><code>textWrap</code></td><td><code>balance</code> and <code>pretty</code> only apply to text without inline elements in it, and <code>pretty</code> is approximated</td><td></td></tr>
+<tr><td><code>textFit</code></td><td>Supported, from CSS Text Level 5, which Chrome doesn't support yet. Line heights scale with the font size even when <code>lineHeight</code> is a length, and paragraphs beside floats aren't scaled. Text that is a flex item is as wide as its content, so use <code>display: block</code> or a column to give the lines a width to fill</td><td></td></tr>
 
 <tr><td rowspan="10">Background</td></tr>
 <tr><td><code>background</code></td><td>Supported</td><td></td></tr>

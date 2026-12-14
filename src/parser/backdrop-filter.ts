@@ -43,7 +43,13 @@ export type SatoriFilter =
    * A dot screen: dots of `color` on a grid of `cell` turned by `angle`, as
    * large as the element is dark there; transparent between the dots.
    */
-  | { type: 'halftone'; cell: number; angle: number; color: string }
+  | {
+      type: 'halftone'
+      cell: number
+      angle: number
+      color: string
+      shape: 'dot' | 'line'
+    }
   /** The red and blue channels shifted apart by `spread`, along `angle`. */
   | { type: 'chromatic-aberration'; spread: number; angle: number }
   | { type: 'erode' | 'dilate'; radius: number }
@@ -285,16 +291,19 @@ function parseSatoriFilter(
     case 'halftone': {
       const lengths: string[] = []
       let color = 'black'
+      let shape: 'dot' | 'line' = 'dot'
       for (const part of parts) {
-        if (cssColorParse(part === 'currentcolor' ? currentColor : part)) {
+        if (part === 'dot' || part === 'line') shape = part
+        else if (cssColorParse(part === 'currentcolor' ? currentColor : part)) {
           color = part === 'currentcolor' ? currentColor : part
         } else lengths.push(part)
       }
       return {
         type: 'halftone',
         cell: positive(length(lengths[0], 6)),
-        angle: angle(lengths[1], 45),
+        angle: angle(lengths[1], shape === 'line' ? 0 : 45),
         color,
+        shape,
       }
     }
     case 'chromatic-aberration':

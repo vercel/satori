@@ -14,7 +14,6 @@ import {
   TEXT_PATH_SIDE,
   TEXT_PATH_START,
 } from '../src/geometry/text-path.js'
-import { TEXT_FIT } from '../src/text-fit.js'
 
 // spec/index.html specifies every Satori extension. It marks each implemented
 // filter function with `<dfn data-function="name">`, and its example images
@@ -349,30 +348,6 @@ const SUBJECTS: Record<string, (style: Record<string, string>) => JSX.Element> =
         </div>
       </div>
     ),
-    // Lines of different lengths, each set to the same measure.
-    measure: (style) => (
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          width: 360,
-          height: 200,
-          background: '#f4c542',
-          justifyContent: 'center',
-          boxSizing: 'border-box',
-          padding: '0 60px',
-          color: '#111',
-          fontWeight: 700,
-          lineHeight: 0.9,
-        }}
-      >
-        {['EVERY LINE', 'SET TO', 'THE MEASURE'].map((line) => (
-          <div key={line} style={{ display: 'flex', fontSize: 30, ...style }}>
-            {line}
-          </div>
-        ))}
-      </div>
-    ),
   }
 
 describe('spec', () => {
@@ -396,7 +371,6 @@ describe('spec', () => {
         TEXT_PATH_SIDE,
         TEXT_PATH_CORNERS,
         TEXT_PATH_OFFSET,
-        TEXT_FIT,
       ].sort()
     )
   })

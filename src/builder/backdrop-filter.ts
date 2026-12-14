@@ -32,14 +32,6 @@ export function backdropFilter({
   const filterId = `satori_bf-${id}`
   const clipId = `satori_bfc-${id}`
   const expansion = getExpansion(filters)
-  let input = 'SourceGraphic'
-  let primitives = ''
-
-  filters.forEach((filter, index) => {
-    const result = `${filterId}-${index}`
-    primitives += buildFilterPrimitive(filter, input, result)
-    input = result
-  })
 
   // The filter runs on a copy of what's drawn behind the element, in the
   // image's coordinates (see `resolveBackdrops()`), so its region is the
@@ -61,6 +53,23 @@ export function backdropFilter({
   const y0 = Math.min(...ys) - expansion.top * scale
   const x1 = Math.max(...xs) + expansion.right * scale
   const y1 = Math.max(...ys) + expansion.bottom * scale
+
+  const placement: FilterPlacement = {
+    region: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+    box: {
+      x: Math.min(...xs),
+      y: Math.min(...ys),
+      width: Math.max(...xs) - Math.min(...xs),
+      height: Math.max(...ys) - Math.min(...ys),
+    },
+  }
+  let input = 'SourceGraphic'
+  let primitives = ''
+  filters.forEach((filter, index) => {
+    const result = `${filterId}-${index}`
+    primitives += buildFilterPrimitive(filter, input, result, true, placement)
+    input = result
+  })
 
   const definitions =
     buildXMLString(
@@ -249,11 +258,30 @@ function getElementsBehind(svg: string, end: number) {
  * is cast by the input, or by the part of it inside the source graphic with
  * `clipToSource`, for backdrops.
  */
+/** A rectangle in the image's coordinates. */
+export interface FilterArea {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
+ * Where a filter runs: its region, and the box of the element it's on, which
+ * Satori filter functions that draw images (gradients, screens) need, since
+ * those are drawn in the image's coordinates rather than tiled from pixels.
+ */
+export interface FilterPlacement {
+  region: FilterArea
+  box: FilterArea
+}
+
 export function buildFilterPrimitive(
   filter: BackdropFilter,
   input: string,
   result: string,
-  clipToSource = true
+  clipToSource = true,
+  placement?: FilterPlacement
 ) {
   if (filter.type === 'blur') {
     return buildXMLString('feGaussianBlur', {
@@ -264,7 +292,7 @@ export function buildFilterPrimitive(
     })
   }
 
-  const satori = buildSatoriPrimitives(filter, input, result)
+  const satori = buildSatoriPrimitives(filter, input, result, placement)
   if (satori !== undefined) return satori
 
   if (filter.type === 'hue-rotate') {
@@ -416,9 +444,14 @@ const round = (value: number, digits = 3) => +value.toFixed(digits)
 function buildSatoriPrimitives(
   filter: BackdropFilter,
   input: string,
-  result: string
+  result: string,
+  placement: FilterPlacement = {
+    region: { x: 0, y: 0, width: 0, height: 0 },
+    box: { x: 0, y: 0, width: 0, height: 0 },
+  }
 ): string | undefined {
   const n = (suffix: string) => `${result}-${suffix}`
+  const { region, box } = placement
 
   switch (filter.type) {
     case 'noise':
@@ -543,43 +576,38 @@ function buildSatoriPrimitives(
     }
 
     case 'halftone': {
-      // A dot field (dark at each dot's center, fading outwards) tiled over
-      // the region, and ink wherever the element's darkness plus the field's
-      // darkness exceeds one: dots that grow with the darkness. The grid is
-      // square at 0° or diagonal at 45°, the angles a square tile repeats at;
-      // other angles use the nearest of the two.
-      const diagonal =
-        Math.round((((filter.angle % 90) + 90) % 90) / 45) % 2 === 1
-      // A whole number of pixels per tile: a fractional tile leaves seams at
-      // its joins in some renderers (librsvg). The cell follows the tile.
-      const size = Math.max(
-        2,
-        Math.round(diagonal ? filter.cell * Math.SQRT2 : filter.cell)
+      // A screen field drawn over the region, highest at the middle of each
+      // dot (or line), and ink wherever the element's darkness plus the
+      // field exceeds one. The darkness is first remapped so the share of
+      // ink equals it, as on a calibrated press.
+      // About a pixel of soft edge: the field's slope is about 2.2 / cell
+      // for dots and 3.1 / cell for lines.
+      const sharpness = round(
+        Math.max(2, filter.cell * (filter.shape === 'line' ? 0.32 : 0.45))
       )
-      const cell = diagonal ? size / Math.SQRT2 : size
-      const radius = round(cell * Math.SQRT1_2)
-      const dot = (cx: number, cy: number) =>
-        `<circle cx="${round(cx)}" cy="${round(
-          cy
-        )}" r="${radius}" fill="url(#g)"/>`
-      const dots = diagonal
-        ? [
-            dot(0, 0),
-            dot(size, 0),
-            dot(0, size),
-            dot(size, size),
-            dot(size / 2, size / 2),
-          ]
-        : [dot(cell / 2, cell / 2)]
-      const tile =
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">` +
-        '<radialGradient id="g"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>' +
-        `<rect width="${size}" height="${size}" fill="#fff"/>${dots.join(
-          ''
-        )}</svg>`
+      // The field starts at 1 / sharpness instead of 0, so solid black inks
+      // everything and white nothing, and the tone carries the half edge
+      // that centres each dot's soft edge on its exact outline.
+      const floor = 1 / sharpness
+      const screen = halftoneScreen(
+        filter.cell,
+        filter.angle,
+        filter.shape,
+        floor,
+        region
+      )
+      const base = halftoneTone(filter.shape)
+      const tone = base.map((value, i) =>
+        i === 0
+          ? 0
+          : i === base.length - 1
+          ? 1
+          : round(Math.min(1, (1 - floor) * value + 0.5 / sharpness))
+      )
       return (
+        onPaper(input, n, n('paper')) +
         buildXMLString('feColorMatrix', {
-          in: input,
+          in: n('paper'),
           type: 'matrix',
           values: grayMatrix(
             LUMINANCE.map((w) => -w),
@@ -587,41 +615,32 @@ function buildSatoriPrimitives(
           ),
           result: n('dark'),
         }) +
-        buildXMLString('feImage', {
-          href: `data:image/svg+xml;utf8,${encodeURIComponent(tile)}`,
-          x: 0,
-          y: 0,
-          width: size,
-          height: size,
-          preserveAspectRatio: 'none',
-          result: n('tile'),
-        }) +
-        buildXMLString('feTile', { in: n('tile'), result: n('field') }) +
-        buildXMLString('feColorMatrix', {
-          in: n('field'),
-          type: 'matrix',
-          values: grayMatrix(
-            LUMINANCE.map((w) => -w),
-            1
-          ),
-          result: n('fieldDark'),
-        }) +
+        buildXMLString(
+          'feComponentTransfer',
+          { in: n('dark'), result: n('tone') },
+          ['feFuncR', 'feFuncG', 'feFuncB']
+            .map((fn) =>
+              buildXMLString(fn, {
+                type: 'table',
+                tableValues: tone.join(' '),
+              })
+            )
+            .join('')
+        ) +
+        regionImage(screen, region, n('field')) +
         buildXMLString('feComposite', {
-          in: n('dark'),
-          in2: n('fieldDark'),
+          in: n('tone'),
+          in2: n('field'),
           operator: 'arithmetic',
-          k2: 1,
-          k3: 1,
-          k4: -1,
+          k2: sharpness,
+          k3: sharpness,
+          k4: -sharpness,
           result: n('over'),
         }) +
         buildXMLString('feColorMatrix', {
           in: n('over'),
           type: 'matrix',
-          // A dot's edge about a pixel wide: the field falls from 1 to 0 over the radius.
-          values: `0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${round(
-            Math.max(3, radius)
-          )} 0 0 0 0`,
+          values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0',
           result: n('mask'),
         }) +
         buildXMLString('feFlood', {
@@ -791,7 +810,7 @@ function buildSatoriPrimitives(
 
     case 'pixelate': {
       const size = oddPixels(filter.size)
-      return pixelate(input, size, size, n, result)
+      return pixelate(input, size, size, n, result, region)
     }
 
     case 'dither': {
@@ -803,23 +822,9 @@ function buildSatoriPrimitives(
         filter.cell < 3
           ? Math.max(1, Math.round(filter.cell))
           : oddPixels(filter.cell)
-      const size = cell * 8
-      let rects = ''
-      for (let y = 0; y < 8; y++) {
-        for (let x = 0; x < 8; x++) {
-          // The tile holds the inverse of each threshold, so darkness plus
-          // the tile minus one, which keeps alpha at one, is darkness minus
-          // the threshold.
-          const level = Math.round((1 - (BAYER[y][x] + 0.5) / 64) * 255)
-          rects += `<rect x="${x * cell}" y="${
-            y * cell
-          }" width="${cell}" height="${cell}" fill="rgb(${level},${level},${level})"/>`
-        }
-      }
-      const tile = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">${rects}</svg>`
       const source = cell >= 3 ? n('pixels') : input
       return (
-        (cell >= 3 ? pixelate(input, cell, cell, n, n('pixels')) : '') +
+        (cell >= 3 ? pixelate(input, cell, cell, n, n('pixels'), region) : '') +
         onPaper(source, n, n('paper')) +
         buildXMLString('feColorMatrix', {
           in: n('paper'),
@@ -830,16 +835,7 @@ function buildSatoriPrimitives(
           ),
           result: n('dark'),
         }) +
-        buildXMLString('feImage', {
-          href: `data:image/svg+xml;utf8,${encodeURIComponent(tile)}`,
-          x: 0,
-          y: 0,
-          width: size,
-          height: size,
-          preserveAspectRatio: 'none',
-          result: n('tile'),
-        }) +
-        buildXMLString('feTile', { in: n('tile'), result: n('field') }) +
+        bayerField(cell, n, n('field'), region) +
         buildXMLString('feComposite', {
           in: n('dark'),
           in2: n('field'),
@@ -876,7 +872,7 @@ function buildSatoriPrimitives(
       const height = oddPixels((filter.cell * 4) / 3)
       const chars = [...filter.ramp]
       let primitives =
-        pixelate(input, width, height, n, n('pixels')) +
+        pixelate(input, width, height, n, n('pixels'), region) +
         onPaper(n('pixels'), n, n('paper')) +
         buildXMLString('feColorMatrix', {
           in: n('paper'),
@@ -889,12 +885,13 @@ function buildSatoriPrimitives(
       const layers: string[] = []
       chars.forEach((char, i) => {
         if (!ASCII_GLYPHS[char].length) return
-        const tile = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${buildAsciiGlyph(
-          char,
+        const glyphs = pattern(
+          'g',
           width,
           height,
-          filter.color
-        )}</svg>`
+          buildAsciiGlyph(char, width, height, filter.color),
+          region
+        )
         primitives +=
           buildXMLString(
             'feComponentTransfer',
@@ -904,19 +901,7 @@ function buildSatoriPrimitives(
               tableValues: chars.map((_, j) => (j === i ? 1 : 0)).join(' '),
             })
           ) +
-          buildXMLString('feImage', {
-            href: `data:image/svg+xml;utf8,${encodeURIComponent(tile)}`,
-            x: 0,
-            y: 0,
-            width,
-            height,
-            preserveAspectRatio: 'none',
-            result: n(`glyph${i}`),
-          }) +
-          buildXMLString('feTile', {
-            in: n(`glyph${i}`),
-            result: n(`field${i}`),
-          }) +
+          regionImage(glyphs, region, n(`field${i}`)) +
           buildXMLString('feComposite', {
             in: n(`field${i}`),
             in2: n(`band${i}`),
@@ -941,17 +926,14 @@ function buildSatoriPrimitives(
 
     case 'vignette': {
       // A radial gradient from clear in the middle to the color at the
-      // corners, over the filter region, multiplied onto the element.
+      // corners of the element's box, multiplied onto the element.
+      const { x, y, width, height } = boxAttributes(box)
       const image =
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">' +
         `<radialGradient id="v" cx="50%" cy="50%" r="71%"><stop offset="0.35" stop-color="${filter.color}" stop-opacity="0"/><stop offset="1" stop-color="${filter.color}" stop-opacity="${filter.amount}"/></radialGradient>` +
-        '<rect width="100" height="100" fill="#fff"/><rect width="100" height="100" fill="url(#v)"/></svg>'
+        regionRect(region, '#fff') +
+        `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="url(#v)"/>`
       return (
-        buildXMLString('feImage', {
-          href: `data:image/svg+xml;utf8,${encodeURIComponent(image)}`,
-          preserveAspectRatio: 'none',
-          result: n('shade'),
-        }) +
+        regionImage(image, region, n('shade')) +
         buildXMLString('feBlend', {
           in: input,
           in2: n('shade'),
@@ -1007,7 +989,8 @@ function buildSatoriPrimitives(
 
     case 'progressive-blur': {
       // Blurs of growing radius, each mixed in along its stretch of a linear
-      // gradient across the filter region, so the blur grows smoothly.
+      // gradient across the element's box, so the blur grows smoothly.
+      // Beyond the box, the gradient's ends continue.
       if (!filter.radius)
         return buildXMLString('feOffset', { in: input, result })
       const steps = 4
@@ -1018,16 +1001,17 @@ function buildSatoriPrimitives(
       let current = input
       for (let i = 1; i <= steps; i++) {
         const image =
-          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" preserveAspectRatio="none">' +
-          `<linearGradient id="p" x1="${round(0.5 - dx)}" y1="${round(
-            0.5 - dy
-          )}" x2="${round(0.5 + dx)}" y2="${round(0.5 + dy)}">` +
+          `<linearGradient id="p" gradientUnits="userSpaceOnUse" x1="${round(
+            box.x + (0.5 - dx) * box.width
+          )}" y1="${round(box.y + (0.5 - dy) * box.height)}" x2="${round(
+            box.x + (0.5 + dx) * box.width
+          )}" y2="${round(box.y + (0.5 + dy) * box.height)}">` +
           `<stop offset="${round(
             (i - 1) / steps
           )}" stop-opacity="0"/><stop offset="${round(
             i / steps
           )}" stop-opacity="1"/></linearGradient>` +
-          '<rect width="1" height="1" fill="url(#p)"/></svg>'
+          regionRect(region, 'url(#p)')
         const next = i === steps ? result : n(`mix${i}`)
         primitives +=
           buildXMLString('feGaussianBlur', {
@@ -1035,11 +1019,7 @@ function buildSatoriPrimitives(
             stdDeviation: round((filter.radius * i) / steps),
             result: n(`blur${i}`),
           }) +
-          buildXMLString('feImage', {
-            href: `data:image/svg+xml;utf8,${encodeURIComponent(image)}`,
-            preserveAspectRatio: 'none',
-            result: n(`mask${i}`),
-          }) +
+          regionImage(image, region, n(`mask${i}`)) +
           buildXMLString('feComposite', {
             in: n(`blur${i}`),
             in2: n(`mask${i}`),
@@ -1073,106 +1053,356 @@ function oddPixels(value: number) {
   return Math.max(1, 2 * Math.round((value - 1) / 2) + 1)
 }
 
+/** The attributes that place a primitive's subregion on an area. */
+function boxAttributes(area: FilterArea) {
+  return {
+    x: round(area.x),
+    y: round(area.y),
+    width: round(area.width),
+    height: round(area.height),
+  }
+}
+
+/** A rectangle that covers the region, in an image drawn by `regionImage`. */
+function regionRect(region: FilterArea, fill: string, extra = '') {
+  const { x, y, width, height } = boxAttributes(region)
+  return `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fill}"${extra}/>`
+}
+
+/**
+ * An `feImage` of SVG content drawn in the image's coordinates over the whole
+ * filter region, which `region` must be. Renderers draw it as vectors at their resolution, so
+ * patterns and gradients in it stay aligned to the image at any scale, which
+ * small tiles repeated by `feTile` don't: browsers filter at device pixels,
+ * where tiles get rounded sizes and leave seams.
+ */
+function regionImage(content: string, region: FilterArea, result: string) {
+  const { x, y, width, height } = boxAttributes(region)
+  const image = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${x} ${y} ${width} ${height}">${content}</svg>`
+  // The image is placed by the default subregion, the filter region: librsvg
+  // fails to render an `feImage` with an explicit size of more than about
+  // 185px.
+  return buildXMLString('feImage', {
+    href: `data:image/svg+xml;utf8,${encodeURIComponent(image)}`,
+    preserveAspectRatio: 'none',
+    result,
+  })
+}
+
+/** A pattern of `content` repeated from the image's top left, over the region. */
+function pattern(
+  id: string,
+  width: number,
+  height: number,
+  content: string,
+  region: FilterArea
+) {
+  return (
+    `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${width}" height="${height}" shape-rendering="crispEdges">${content}</pattern>` +
+    regionRect(region, `url(#${id})`)
+  )
+}
+
+/**
+ * A pattern over the region of blocks of `size` along the axis, each colored
+ * by `color(index)` for its index modulo `count`.
+ */
+function stripes(
+  id: string,
+  size: number,
+  count: number,
+  axis: 'x' | 'y',
+  color: (index: number) => string,
+  region: FilterArea
+) {
+  let rects = ''
+  for (let i = 0; i < count; i++) {
+    const at = i * size
+    rects +=
+      axis === 'x'
+        ? `<rect x="${at}" width="${size}" height="1" fill="${color(i)}"/>`
+        : `<rect y="${at}" width="1" height="${size}" fill="${color(i)}"/>`
+  }
+  return pattern(
+    id,
+    axis === 'x' ? size * count : 1,
+    axis === 'y' ? size * count : 1,
+    rects,
+    region
+  )
+}
+
+/**
+ * Makes the channels of an image of hard-edged stripes (see `stripes()`) all
+ * or nothing again. Chrome draws `feImage` at CSS pixels and scales it up to
+ * device pixels smoothly, which blurs hard edges by a pixel; halfway between
+ * two stripes is still exactly their edge.
+ */
+function sharpen(input: string, result: string) {
+  return buildXMLString(
+    'feComponentTransfer',
+    { in: input, result },
+    ['feFuncR', 'feFuncG', 'feFuncB']
+      .map((fn) => buildXMLString(fn, { type: 'discrete', tableValues: '0 1' }))
+      .join('')
+  )
+}
+
 /**
  * Blocks of `width` × `height` from the top left of the image, each the color
- * at its middle pixel: a pixel sampled per block, then spread over the block.
+ * at its middle. Every pixel is moved by `feDisplacementMap` to sample the
+ * middle of its block, so this works at any resolution (browsers run filters
+ * at device pixels), and whole pixels are moved, so translucent samples keep
+ * their exact alpha.
+ *
+ * The map is a sawtooth across each block, in red for x and green for y.
+ * Since Chrome scales `feImage` up smoothly from CSS pixels, a drawn sawtooth
+ * would be smeared where it jumps, so it's made of what survives that: a
+ * triangle wave rising across even blocks and falling across odd ones, which
+ * has no jumps, and stripes marking the odd blocks, made hard again by
+ * `sharpen()`. The sawtooth is the triangle in odd blocks and its inverse in
+ * even ones.
  */
 function pixelate(
   input: string,
   width: number,
   height: number,
   n: (suffix: string) => string,
-  result: string
+  result: string,
+  region: FilterArea
 ) {
   if (width <= 1 && height <= 1)
     return buildXMLString('feOffset', { in: input, result })
-  const rx = (width - 1) / 2
-  const ry = (height - 1) / 2
-  // Each sample is spread over its block by merging copies of the samples
-  // shifted by doubling distances, not by `feMorphology`, whose kernel size
-  // renderers round differently (resvg's is a pixel narrower), which leaves
-  // seams. Copies never overlap, so translucent samples (at antialiased
-  // edges) stay exact too: a length is made of spans of powers of two, side
-  // by side.
-  let primitives = ''
-  let current = n('samples')
-  let step = 0
-  const shift = (from: string, by: number, axis: 'x' | 'y') => {
-    const shifted = n(`s${step++}`)
-    primitives += buildXMLString('feOffset', {
-      in: from,
-      dx: axis === 'x' ? by : 0,
-      dy: axis === 'y' ? by : 0,
-      result: shifted,
-    })
-    return shifted
-  }
-  const merge = (inputs: string[]) => {
-    const merged = n(`m${step++}`)
-    primitives += buildXMLString(
-      'feMerge',
-      { result: merged },
-      inputs.map((i) => buildXMLString('feMergeNode', { in: i })).join('')
+  // The displacement is scale × (channel − 0.5), so a channel falling from
+  // 0.5 + length / 2scale to 0.5 − length / 2scale across a block moves its
+  // pixels from up to half a block after the middle to half a block before.
+  // The sample is a little past the middle, so it isn't on the edge of a
+  // pixel at common device pixel ratios, where the map's rounding to 8 bits
+  // would sample pixels on both sides of it.
+  const scale = Math.max(width, height)
+  const nudge = 0.1
+  const axisMap = (length: number, axis: 'x' | 'y') => {
+    const name = (suffix: string) => n(`${axis}${suffix}`)
+    const triangle =
+      `<linearGradient id="t" gradientUnits="userSpaceOnUse" spreadMethod="reflect" x1="0" y1="0" x2="${
+        axis === 'x' ? length : 0
+      }" y2="${axis === 'y' ? length : 0}">` +
+      '<stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#f00"/></linearGradient>' +
+      regionRect(region, 'url(#t)')
+    const odd = stripes(
+      'p',
+      length,
+      2,
+      axis,
+      (i) => (i ? '#f00' : '#000'),
+      region
     )
-    return merged
+    // From the sawtooth u, from 1 to 0 across each block, to the channel.
+    const a = round(length / scale, 6)
+    const b = round(0.5 + nudge / scale - length / (2 * scale), 6)
+    const row = `0 0 0 0 0`
+    const value = `${a} 0 0 0 ${b}`
+    return (
+      regionImage(triangle, region, name('t')) +
+      regionImage(odd, region, name('o')) +
+      sharpen(name('o'), name('odd')) +
+      // u = 1 − t − odd + 2 · t · odd: 1 − t in even blocks, t in odd ones.
+      buildXMLString('feComposite', {
+        in: name('t'),
+        in2: name('odd'),
+        operator: 'arithmetic',
+        k1: 2,
+        k2: -1,
+        k3: -1,
+        k4: 1,
+        result: name('u'),
+      }) +
+      buildXMLString('feColorMatrix', {
+        in: name('u'),
+        type: 'matrix',
+        values: `${axis === 'x' ? value : row} ${
+          axis === 'y' ? value : row
+        } ${row} 0 0 0 0 1`,
+        result: name('map'),
+      })
+    )
   }
-  const spread = (length: number, axis: 'x' | 'y') => {
-    // spans[k] covers 2^k pixels from the left (or top) of each block.
-    const spans = [current]
-    while (2 ** spans.length <= length) {
-      const last = spans[spans.length - 1]
-      const half = 2 ** (spans.length - 1)
-      spans.push(merge([last, shift(last, half, axis)]))
-    }
-    const parts: string[] = []
-    let offset = 0
-    for (let k = spans.length - 1; k >= 0; k--) {
-      if (!(length & (2 ** k))) continue
-      parts.push(offset ? shift(spans[k], offset, axis) : spans[k])
-      offset += 2 ** k
-    }
-    current = parts.length === 1 ? parts[0] : merge(parts)
-  }
-  spread(width, 'x')
-  spread(height, 'y')
   return (
-    // A sample at the top left pixel of each block; spread right and down.
-    buildXMLString('feFlood', {
-      'flood-color': '#fff',
-      x: 0,
-      y: 0,
-      width: 1,
-      height: 1,
-      result: n('dot'),
-    }) +
+    axisMap(width, 'x') +
+    axisMap(height, 'y') +
     buildXMLString('feComposite', {
-      in: n('dot'),
-      in2: n('dot'),
-      operator: 'over',
-      x: 0,
-      y: 0,
-      width,
-      height,
-      result: n('cell'),
+      in: n('xmap'),
+      in2: n('ymap'),
+      operator: 'arithmetic',
+      k2: 1,
+      k3: 1,
+      result: n('map'),
     }) +
-    buildXMLString('feTile', { in: n('cell'), result: n('grid') }) +
-    // Sampled at the middle of each block: the image shifted so that pixel
-    // lands on the block's top left.
-    buildXMLString('feOffset', {
+    buildXMLString('feDisplacementMap', {
       in: input,
-      dx: -rx,
-      dy: -ry,
-      result: n('centered'),
+      in2: n('map'),
+      scale,
+      xChannelSelector: 'R',
+      yChannelSelector: 'G',
+      result: n('once'),
     }) +
-    buildXMLString('feComposite', {
-      in: n('centered'),
-      in2: n('grid'),
-      operator: 'in',
-      result: n('samples'),
-    }) +
-    primitives +
-    buildXMLString('feOffset', { in: current, result })
+    // Next to the edges of blocks, Chrome's smooth scaling of the triangle's
+    // corners moves pixels up to a quarter pixel off the middle, which can
+    // pick a different device pixel there. Moved again, every pixel samples
+    // the inside of its block, which is already its block's color.
+    buildXMLString('feDisplacementMap', {
+      in: n('once'),
+      in2: n('map'),
+      scale,
+      xChannelSelector: 'R',
+      yChannelSelector: 'G',
+      result,
+    })
   )
+}
+
+/**
+ * The thresholds of an 8×8 Bayer matrix of cells of `cell` from the top left
+ * of the image, inverted: 1 − (threshold + 0.5) / 64. The matrix is computed
+ * from the bits of each cell's column and row, i and j: with a = i XOR j and
+ * b = i, the threshold is 32a₀ + 16b₀ + 8a₁ + 4b₁ + 2a₂ + b₂. The bits are
+ * drawn as stripes, made hard by `sharpen()`, so the cells stay square at any
+ * resolution.
+ */
+function bayerField(
+  cell: number,
+  n: (suffix: string) => string,
+  result: string,
+  region: FilterArea
+) {
+  const bits = (index: number) =>
+    `rgb(${[0, 1, 2].map((k) => ((index >> k) & 1) * 255).join(',')})`
+  return (
+    regionImage(stripes('x', cell, 8, 'x', bits, region), region, n('cx')) +
+    regionImage(stripes('y', cell, 8, 'y', bits, region), region, n('cy')) +
+    sharpen(n('cx'), n('bx')) +
+    sharpen(n('cy'), n('by')) +
+    // The bits of NOT (i XOR j), 1 − i − j + 2ij, which keeps alpha at one.
+    buildXMLString('feComposite', {
+      in: n('bx'),
+      in2: n('by'),
+      operator: 'arithmetic',
+      k1: 2,
+      k2: -1,
+      k3: -1,
+      k4: 1,
+      result: n('same'),
+    }) +
+    // (32n₀ + 8n₁ + 2n₂) / 64, where n = 1 − a.
+    buildXMLString('feColorMatrix', {
+      in: n('same'),
+      type: 'matrix',
+      values: [0, 1, 2]
+        .map(() => `0.5 0.125 0.03125 0 0`)
+        .concat('0 0 0 0 1')
+        .join(' '),
+      result: n('ga'),
+    }) +
+    // 1 − (16b₀ + 4b₁ + b₂) / 64.
+    buildXMLString('feColorMatrix', {
+      in: n('by'),
+      type: 'matrix',
+      values: [0, 1, 2]
+        .map(() => `-0.25 -0.0625 -0.015625 0 1`)
+        .concat('0 0 0 0 1')
+        .join(' '),
+      result: n('gb'),
+    }) +
+    // 1 − (42 − (32n₀ + 8n₁ + 2n₂) + 16b₀ + 4b₁ + b₂ + 0.5) / 64.
+    buildXMLString('feComposite', {
+      in: n('ga'),
+      in2: n('gb'),
+      operator: 'arithmetic',
+      k2: 1,
+      k3: 1,
+      k4: round(-42.5 / 64, 6),
+      result,
+    })
+  )
+}
+
+/**
+ * A halftone screen over the region: a square grid of dots (or parallel
+ * lines) of the cell at the angle, from the image's top left, as a field
+ * that's highest at the middle of each dot.
+ *
+ * The field is the average of two cosines across the grid's two directions,
+ * each a repeating linear gradient: round dots in the light tones, joined in
+ * a checkerboard at 50%, round holes in the dark tones. Lines use one.
+ */
+function halftoneScreen(
+  cell: number,
+  angle: number,
+  shape: 'dot' | 'line',
+  floor: number,
+  region: FilterArea
+) {
+  const radians = (angle * Math.PI) / 180
+  // Unit vectors along the grid and across it.
+  const ux = Math.cos(radians)
+  const uy = Math.sin(radians)
+  const stops = Array.from({ length: 17 }, (_, i) => {
+    const t = i / 16
+    const level = Math.round(
+      (floor + ((1 - floor) * (1 + Math.cos(2 * Math.PI * t))) / 2) * 255
+    )
+    return `<stop offset="${round(
+      t
+    )}" stop-color="rgb(${level},${level},${level})"/>`
+  }).join('')
+  const gradient = (id: string, dx: number, dy: number) =>
+    `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="0" y1="0" x2="${round(
+      dx * cell
+    )}" y2="${round(dy * cell)}">${stops}</linearGradient>`
+  // Lines run along the angle, so their field varies across it.
+  return (
+    gradient('a', -uy, ux) +
+    (shape === 'dot' ? gradient('b', ux, uy) : '') +
+    regionRect(region, 'url(#a)') +
+    (shape === 'dot' ? regionRect(region, 'url(#b)', ' opacity="0.5"') : '')
+  )
+}
+
+const halftoneTones: Record<string, number[]> = {}
+
+/**
+ * A transfer table from darkness to the level that, added to the screen
+ * field, inks the same share of each cell: the field's distribution,
+ * sampled over one cell and inverted.
+ */
+function halftoneTone(shape: 'dot' | 'line') {
+  if (halftoneTones[shape]) return halftoneTones[shape]
+  const samples = 96
+  const values: number[] = []
+  for (let i = 0; i < samples; i++) {
+    const u = Math.cos((2 * Math.PI * (i + 0.5)) / samples)
+    if (shape === 'line') {
+      values.push((1 + u) / 2)
+      continue
+    }
+    for (let j = 0; j < samples; j++) {
+      const v = Math.cos((2 * Math.PI * (j + 0.5)) / samples)
+      values.push((2 + u + v) / 4)
+    }
+  }
+  values.sort((a, b) => a - b)
+  const steps = 32
+  halftoneTones[shape] = Array.from({ length: steps + 1 }, (_, k) => {
+    const share = k / steps
+    if (share <= 0) return 0
+    if (share >= 1) return 1
+    const threshold =
+      values[
+        Math.min(values.length - 1, Math.floor((1 - share) * values.length))
+      ]
+    return 1 - threshold
+  })
+  return halftoneTones[shape]
 }
 
 /** The input over white paper, so transparent areas count as light. */
@@ -1187,17 +1417,6 @@ function onPaper(input: string, n: (suffix: string) => string, result: string) {
     })
   )
 }
-
-const BAYER = [
-  [0, 32, 8, 40, 2, 34, 10, 42],
-  [48, 16, 56, 24, 50, 18, 58, 26],
-  [12, 44, 4, 36, 14, 46, 6, 38],
-  [60, 28, 52, 20, 62, 30, 54, 22],
-  [3, 35, 11, 43, 1, 33, 9, 41],
-  [51, 19, 59, 27, 49, 17, 57, 25],
-  [15, 47, 7, 39, 13, 45, 5, 37],
-  [63, 31, 55, 23, 61, 29, 53, 21],
-]
 
 /** A repeatable sequence of numbers in [0, 1) from a seed (mulberry32). */
 function seeded(seed: number) {

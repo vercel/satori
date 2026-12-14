@@ -9,7 +9,6 @@ const NOT_INHERITED_EXTENSIONS = new Set([
   '--satori-text-path-side',
   '--satori-text-path-corners',
   '--satori-text-path-offset',
-  '--satori-text-fit',
 ])
 
 const list = new Set([
@@ -38,6 +37,7 @@ const list = new Set([
   'lineHeight',
   'textAlign',
   'textIndent',
+  'textFit',
   'textTransform',
   'textShadowOffset',
   'textShadowColor',

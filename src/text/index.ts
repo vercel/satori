@@ -42,6 +42,7 @@ import {
   resolveTextAlign,
 } from './processor.js'
 import { getFontFeatureSettings } from './font-features.js'
+import { getLineScales, parseTextFit, type FitLine } from './fit.js'
 import {
   getBidiClass,
   hasRTL,
@@ -263,6 +264,12 @@ export default async function* buildTextNodes(
   // @TODO: Use segments instead of words to properly support kerning.
   let lineWidths = []
   let baselines = []
+  // The height each line adds, and whether it ends in a forced break, for
+  // `text-fit`.
+  let lineHeights: number[] = []
+  let lineForcedBreaks: boolean[] = []
+  // The scale of each line's font size with `text-fit`, if any line is scaled.
+  let lineScales: number[] | undefined
   let lastBaseline: number | undefined
   let lineSegmentNumber = []
   let texts: string[] = []
@@ -292,6 +299,9 @@ export default async function* buildTextNodes(
 
     lineWidths = []
     baselines = []
+    lineHeights = []
+    lineForcedBreaks = []
+    lineScales = undefined
     lineSegmentNumber = [0]
     texts = []
     wordPositionInLayout = []
@@ -372,6 +382,8 @@ export default async function* buildTextNodes(
           // Start a new line, spaces can be ignored.
           lineWidths.push(currentWidth - prevLineEndingSpacesWidth)
           baselines.push(currentBaselineOffset)
+          lineHeights.push(currentLineHeight)
+          lineForcedBreaks.push(false)
           lines++
           height += currentLineHeight
           currentWidth = 0
@@ -393,6 +405,8 @@ export default async function* buildTextNodes(
 
         lineWidths.push(currentWidth - prevLineEndingSpacesWidth)
         baselines.push(currentBaselineOffset)
+        lineHeights.push(currentLineHeight)
+        lineForcedBreaks.push(!!forceBreak)
         lines++
         height += currentLineHeight
         currentWidth = w
@@ -493,12 +507,13 @@ export default async function* buildTextNodes(
     }
 
     if (currentWidth) {
-      if (lines < lineLimit) {
-        height += currentLineHeight
-      }
+      const added = lines < lineLimit ? currentLineHeight : 0
+      height += added
       lines++
       lineWidths.push(currentWidth)
       baselines.push(currentBaselineOffset)
+      lineHeights.push(added)
+      lineForcedBreaks.push(false)
       lastBaseline = height - currentLineHeight + currentBaselineOffset
     } else {
       lastBaseline = lines ? height : undefined
@@ -512,7 +527,7 @@ export default async function* buildTextNodes(
   // size, because the container might have a fixed width or height or being
   // expanded by its parent.
   let measuredTextSize = { width: 0, height: 0 }
-  const layoutText = (containerWidth: number) => {
+  const wrapText = (containerWidth: number) => {
     const { width, height } = flow(containerWidth)
 
     // When doing `text-wrap: balance`, we reflow the text multiple times
@@ -592,6 +607,127 @@ export default async function* buildTextNodes(
     const _width = roundUpToLayout(width, layoutScale)
     measuredTextSize = { width: _width, height }
     return { width: _width, height }
+  }
+
+  // `text-fit` (CSS Text Level 5) scales each line's font size, after the
+  // lines are broken at the computed one, so its contents fill the line box.
+  const textFit = parseTextFit(parentStyle.textFit)
+  // Fixed letter and word spacing, tabs and the indent aren't scaled.
+  const spacingOf = (text: string) => {
+    let spacing = 0
+    for (const char of segment(text, 'grapheme')) {
+      spacing += (letterSpacing as number) || 0
+      if (char === Space) spacing += (wordSpacing as number) || 0
+    }
+    return spacing
+  }
+  const fitLines = (
+    containerWidth: number,
+    size: { width: number; height: number }
+  ) => {
+    if (
+      !textFit ||
+      measuringMinContent ||
+      !Number.isFinite(containerWidth) ||
+      containerWidth <= 0 ||
+      !lineWidths.length
+    ) {
+      return size
+    }
+    const indent = getIndent(containerWidth)
+    // The pieces of each line, and which of them are trailing white space.
+    const pieces: number[][] = lineWidths.map(() => [])
+    wordPositionInLayout.forEach((layout, i) => {
+      if (layout) pieces[layout.line]?.push(i)
+    })
+    const trailing = new Set<number>()
+    for (const line of pieces) {
+      for (let k = line.length - 1; k >= 0; k--) {
+        const i = line[k]
+        if ((texts[i] ?? '').trim() || wordPositionInLayout[i].isImage) break
+        trailing.add(i)
+      }
+    }
+    const fixedOf = (i: number) => {
+      const layout = wordPositionInLayout[i]
+      const text = texts[i] ?? ''
+      if (layout.isImage) return 0
+      if (text[0] === Tab) return layout.width
+      return Math.min(layout.width, spacingOf(text))
+    }
+    const fitLineData: FitLine[] = pieces.map((line, l) => {
+      let scalable = 0
+      let used = 0
+      for (const i of line) {
+        if (trailing.has(i)) continue
+        const layout = wordPositionInLayout[i]
+        scalable += layout.width - fixedOf(i)
+        used = Math.max(used, layout.x + layout.width)
+      }
+      const box = containerWidth - (l === 0 ? indent : 0)
+      return {
+        scalable,
+        remaining: box - used,
+        forcedBreak: !!lineForcedBreaks[l],
+      }
+    })
+    // A little less than the exact factor, so rounding doesn't overflow.
+    for (const line of fitLineData) line.remaining -= 0.01
+    const scales = getLineScales(textFit, fitLineData)
+    if (scales.every((scale) => Math.abs(scale - 1) < 1e-6)) return size
+
+    // Place the pieces of each line again at their scaled widths, and the
+    // lines at their scaled heights.
+    let top = 0
+    let maxWidth = 0
+    const tops: number[] = []
+    pieces.forEach((line, l) => {
+      const scale = scales[l]
+      tops[l] = top
+      let x = 0
+      let right = 0
+      for (const i of line) {
+        const layout = wordPositionInLayout[i]
+        const fixed = fixedOf(i)
+        layout.x = x
+        layout.width = (layout.width - fixed) * scale + fixed
+        x += layout.width
+        if (!trailing.has(i)) right = x
+      }
+      lineWidths[l] = right
+      maxWidth = Math.max(maxWidth, right + (l === 0 ? indent : 0))
+      baselines[l] = roundToLayout(baselines[l] * scale, layoutScale)
+      lineHeights[l] = roundToLayout(lineHeights[l] * scale, layoutScale)
+      top += lineHeights[l]
+      for (const i of line) wordPositionInLayout[i].y = tops[l]
+    })
+    // Empty pieces at forced breaks keep their line's top.
+    wordPositionInLayout.forEach((layout) => {
+      if (layout && layout.width === 0) layout.y = tops[layout.line] ?? layout.y
+    })
+    const last = lineWidths.length - 1
+    lastBaseline = tops[last] + baselines[last]
+    lineScales = scales
+    const width = roundUpToLayout(
+      Math.max(maxWidth, Math.min(size.width, containerWidth)),
+      layoutScale
+    )
+    measuredTextSize = { width, height: top }
+    return { width, height: top }
+  }
+  const layoutText = (containerWidth: number) =>
+    fitLines(containerWidth, wrapText(containerWidth))
+
+  // Engines at the scaled font sizes of fitted lines.
+  const scaledEngines = new Map<number, typeof engine>()
+  const engineAt = (scale: number) => {
+    if (scale === 1) return engine
+    let scaled = scaledEngines.get(scale)
+    if (!scaled) {
+      scaled = font.getEngine(fontSize * scale, lineHeight, parentStyle, locale)
+      scaledEngines.set(scale, scaled)
+    }
+    return scaled
   }
 
   // The layout engine measures the text several times, often with the same
@@ -967,6 +1103,10 @@ export default async function* buildTextNodes(
     let topOffset = layout.y
     const width = layout.width
     const line = layout.line
+    // With `text-fit`, each line has its own used font size.
+    const lineScale = lineScales?.[line] ?? 1
+    const lineEngine = engineAt(lineScale)
+    const lineFontSize = fontSize * lineScale
     const shouldCollectDecorationBoxes =
       getDecorationLines(parentStyle).includes('underline') &&
       (parentStyle.textDecorationSkipInk || 'auto') !== 'none'
@@ -1000,8 +1140,8 @@ export default async function* buildTextNodes(
     const { extendedWidth, lineLeft } = placed
 
     const baselineOfLine = baselines[line]
-    const baselineOfWord = engine.baseline(text)
-    const heightOfWord = engine.height(text)
+    const baselineOfWord = lineEngine.baseline(text)
+    const heightOfWord = lineEngine.height(text)
     const baselineDelta = baselineOfLine - baselineOfWord
 
     const buildUnderlineBand = (offset: number) => {
@@ -1148,10 +1288,10 @@ export default async function* buildTextNodes(
 
       const band = buildUnderlineBand(topOffset)
 
-      const svg = engine.getSVG(
+      const svg = lineEngine.getSVG(
         finalizedSegment.replace(/(\t)+/g, ''),
         {
-          fontSize,
+          fontSize: lineFontSize,
           left: left + finalizedLeftOffset,
           // Since we need to pass the baseline position, add the ascender to the top.
           top: snapToDevicePixels(
@@ -1212,10 +1352,10 @@ export default async function* buildTextNodes(
       if (shouldCollectDecorationBoxes && !image) {
         const band = buildUnderlineBand(topOffset)
 
-        const svg = engine.getSVG(
+        const svg = lineEngine.getSVG(
           text.replace(/(\t)+/g, ''),
           {
-            fontSize,
+            fontSize: lineFontSize,
             left: left + leftOffset,
             top: snapToDevicePixels(top + topOffset, pointScaleFactor),
             letterSpacing,
@@ -1252,7 +1392,9 @@ export default async function* buildTextNodes(
           debug,
           shape: !!_inheritedBackgroundClipTextPath,
         },
-        parentStyle
+        lineScale === 1
+          ? parentStyle
+          : ({ ...parentStyle, fontSize: lineFontSize } as typeof parentStyle)
       )
       result += t
       backgroundClipDef += shape

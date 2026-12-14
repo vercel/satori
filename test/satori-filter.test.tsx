@@ -66,6 +66,8 @@ describe('Satori filter functions', () => {
     ['a gradient map', '--satori-gradient-map(#1b0a3a, #e5322b, #fff3c4)'],
     ['a halftone', '--satori-halftone(5px 45deg #111)'],
     ['a square halftone in a color', '--satori-halftone(6px 0deg #e5322b)'],
+    ['a halftone at 15deg', '--satori-halftone(6px 15deg #111)'],
+    ['a line halftone', '--satori-halftone(5px 30deg line #1b2a6b)'],
     ['chromatic aberration', 'blur(2px) --satori-chromatic-aberration(5px)'],
     ['erosion', '--satori-erode(2px)'],
     ['dilation', '--satori-dilate(3px)'],

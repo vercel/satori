@@ -72,7 +72,6 @@ import {
   default as buildTransform,
 } from './builder/transform.js'
 import { WARP, parseWarp, warpSVG } from './geometry/warp.js'
-import { TEXT_FIT, parseTextFit, type TextFit } from './text-fit.js'
 import { LONG_SHADOW } from './geometry/long-shadow.js'
 import {
   getElementGroupId,
@@ -221,8 +220,6 @@ export interface LayoutContext {
   blockParagraph?: boolean
   /** The nodes of query containers, by their `CONTAINER_PROP`. */
   containers?: Map<number, LayoutNode>
-  /** The elements with `--satori-text-fit`, see `getTextFitScales()`. */
-  textFit?: TextFit
   /** The glyph outlines of elements with an `id`, for `outline()` of
    * `--satori-text-path`, as they're drawn. */
   outlines?: Map<string, string>
@@ -441,26 +438,6 @@ export default async function* layout(
     }
     canvas.pending =
       type === 'html' && !hasColor && !computedStyle.backgroundImage
-  }
-
-  // `--satori-text-fit`, a Satori extension: the second pass scales the font
-  // size, and the spacing in px, to fill the width found by the first one.
-  const textFitValue = computedStyle[TEXT_FIT]
-  if (textFitValue && context.textFit) {
-    const fit = parseTextFit(String(textFitValue))
-    if (fit) {
-      context.textFit.elements.set(id, { node, ...fit })
-      const scale = context.textFit.scales?.get(id)
-      if (scale) {
-        for (const s of [computedStyle, newInheritableStyle]) {
-          for (const prop of ['fontSize', 'letterSpacing', 'wordSpacing']) {
-            if (typeof s[prop] === 'number') {
-              s[prop] = (s[prop] as number) * scale
-            }
-          }
-        }
-      }
-    }
   }
 
   // `element(#id)` in backgrounds and masks draws the element with that id.
@@ -1066,7 +1043,6 @@ export default async function* layout(
       inline: childInline,
       computeLayout: context.computeLayout,
       containers: context.containers,
-      textFit: context.textFit,
       outlines: context.outlines,
       elementId: typeof props?.id === 'string' ? props.id : undefined,
       vertical: context.vertical,
@@ -1521,13 +1497,29 @@ export default async function* layout(
       const filterId = `satori_f-${id}${count ? `-${count}` : ''}`
       count++
       const expansion = getExpansion(functions)
+      const region = {
+        x: -expansion.left,
+        y: -expansion.top,
+        width:
+          (computedStyle._viewportWidth as number) +
+          expansion.left +
+          expansion.right,
+        height:
+          (computedStyle._viewportHeight as number) +
+          expansion.top +
+          expansion.bottom,
+      }
+      // Gradients of filter functions, e.g. vignettes, span the element's
+      // border box.
+      const elementBox = { x: left, y: top, width, height }
       const primitives = functions
         .map((filter, index) =>
           buildFilterPrimitive(
             filter,
             index ? `${filterId}-${index - 1}` : 'SourceGraphic',
             `${filterId}-${index}`,
-            false
+            false,
+            { region, box: elementBox }
           )
         )
         .join('')
@@ -1536,16 +1528,7 @@ export default async function* layout(
           'filter',
           {
             id: filterId,
-            x: -expansion.left,
-            y: -expansion.top,
-            width:
-              (computedStyle._viewportWidth as number) +
-              expansion.left +
-              expansion.right,
-            height:
-              (computedStyle._viewportHeight as number) +
-              expansion.top +
-              expansion.bottom,
+            ...region,
             filterUnits: 'userSpaceOnUse',
             'color-interpolation-filters': 'sRGB',
           },

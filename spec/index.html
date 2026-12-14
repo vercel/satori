@@ -91,7 +91,6 @@
   <li><a href="#long-shadow">Long shadows</a></li>
   <li><a href="#warp">Warping</a></li>
   <li><a href="#text-path">Text on a path</a></li>
-  <li><a href="#text-fit">Fitting text</a></li>
   <li><a href="#rendering">Rendering notes</a></li>
   <li><a href="#planned">Planned extensions</a>
     <ol>
@@ -176,17 +175,21 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
 
 <h3 id="halftone">2.5. <code><dfn data-function="halftone">--satori-halftone()</dfn></code> <span class="status implemented">implemented</span></h3>
 <table class="def">
-  <tr><th>Syntax</th><td><code>--satori-halftone( [ &lt;length&gt; &lt;angle&gt;? ]? &amp;&amp; &lt;color&gt;? )</code></td></tr>
-  <tr><th>Parameters</th><td>The <em>cell</em> size of the dot grid, greater than 0; the <em>angle</em> of the grid; the ink <em>color</em>.</td></tr>
-  <tr><th>Defaults</th><td><code>--satori-halftone(6px 45deg black)</code></td></tr>
+  <tr><th>Syntax</th><td><code>--satori-halftone( [ &lt;length&gt; &lt;angle&gt;? ]? &amp;&amp; &lt;color&gt;? &amp;&amp; [ dot | line ]? )</code></td></tr>
+  <tr><th>Parameters</th><td>The <em>cell</em>, the distance from one dot or line to the next, greater than 0; the <em>angle</em> of the screen, turning clockwise; the ink <em>color</em>; and the <em>shape</em> of the screen.</td></tr>
+  <tr><th>Defaults</th><td><code>--satori-halftone(6px 45deg black dot)</code>; with <code>line</code>, the angle defaults to <code>0deg</code></td></tr>
 </table>
-<p>Turns the element into a <dfn>halftone screen</dfn>: dots of the ink color on a grid, each as large as the element is dark at that point. Between the dots the result is transparent, so whatever is behind the element shows as the paper.</p>
-<p>The grid is square at <code>0deg</code> and diagonal at <code>45deg</code>. Other angles use the nearer of the two, modulo 90°. The cell is rounded so a tile of the grid is a whole number of pixels.</p>
-<pre><code>filter: --satori-halftone(5px 45deg #111);</code></pre>
+<p>Turns the element into a <dfn>halftone screen</dfn>: ink in dots or lines of the color on a regular screen, covering as much of each cell as the element is dark there, and transparent between, so whatever is behind the element shows as the paper. Darkness is one minus the luminance; transparent areas of the element count as paper.</p>
+<p>With <code>dot</code>, the screen is a square grid of dots. They start as small round dots in the light tones, grow until they touch corner to corner in a checkerboard at 50%, and leave round holes that close up in the dark tones, like the round dots of a printed screen. With <code>line</code>, the screen is parallel lines along the angle (<code>0deg</code> is horizontal), each as thick as the element is dark, for engraved and newsprint looks. The share of ink in a cell equals the element's darkness, so a gradient keeps its tone.</p>
+<p>The screen may have any angle, and keeps its exact angle and cell. Screens are aligned to the image's top left corner, not the element's, so elements screened alike share a screen. To print in several inks, screen each ink's layer at its own angle, such as <code>15deg</code>, <code>75deg</code>, <code>0deg</code> and <code>45deg</code>, and overprint them with <code>mix-blend-mode: multiply</code>.</p>
+<pre><code>filter: --satori-halftone(5px 45deg #111);
+filter: --satori-halftone(6px 15deg line #1b2a6b);</code></pre>
 <div class="examples">
   <figure><img data-filter="--satori-halftone(5px 45deg #111)" src="images/halftone.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-halftone(5px 45deg #111)</code></figcaption></figure>
   <figure><img data-filter="--satori-halftone(7px 0deg #e5322b)" src="images/halftone-square.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-halftone(7px 0deg #e5322b)</code></figcaption></figure>
   <figure><img data-filter="--satori-halftone(4px 45deg #1b2a6b)" src="images/halftone-fine.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-halftone(4px 45deg #1b2a6b)</code></figcaption></figure>
+  <figure><img data-filter="--satori-halftone(7px 15deg #111)" src="images/halftone-angle.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-halftone(7px 15deg #111)</code></figcaption></figure>
+  <figure><img data-filter="--satori-halftone(5px 30deg line #1b2a6b)" src="images/halftone-line.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-halftone(5px 30deg line #1b2a6b)</code></figcaption></figure>
 </div>
 
 <h3 id="chromatic-aberration">2.6. <code><dfn data-function="chromatic-aberration">--satori-chromatic-aberration()</dfn></code> <span class="status implemented">implemented</span></h3>
@@ -298,7 +301,7 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <tr><th>Syntax</th><td><code>--satori-vignette( &lt;number&gt;? &lt;color&gt;? )</code></td></tr>
   <tr><th>Defaults</th><td><code>0.5 black</code></td></tr>
 </table>
-<p>Darkens the element towards its corners, multiplying it by a radial gradient from clear, inside the middle third, to the color at the amount, in the corners, like the falloff of an old lens. The gradient spans the filter region, which is the element's box unless other functions in the filter reach outside it. With a sepia or a gradient map, grain and a little blur, it makes a photograph look old.</p>
+<p>Darkens the element towards its corners, multiplying it by a radial gradient from clear, inside the middle third, to the color at the amount, in the corners, like the falloff of an old lens. The gradient spans the element's border box; what the element draws outside it isn't darkened. With a sepia or a gradient map, grain and a little blur, it makes a photograph look old.</p>
 <div class="examples">
   <figure><img data-filter="--satori-vignette(0.8)" data-paper src="images/vignette.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-vignette(0.8)</code> on the paper too</figcaption></figure>
   <figure><img data-filter="sepia(0.5) --satori-gradient-map(#2b1d14, #f1e2c2) --satori-vignette(0.6 #3a2210) --satori-noise(0.2 1px)" data-paper src="images/vintage.jpg" alt="" width="360" height="200"><figcaption><code>filter: sepia(0.5) --satori-gradient-map(#2b1d14, #f1e2c2) --satori-vignette(0.6 #3a2210) --satori-noise(0.2 1px)</code></figcaption></figure>
@@ -438,64 +441,50 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
 </div>
 <p class="note">Text mixed with inline elements, text decorations and <code>background-clip: text</code> aren't set along the curve yet, and text drawn as <code>&lt;text&gt;</code> (with <code>embedFont: false</code>) isn't moved. Long shadows are cast from the glyphs where they're set, as in the last example.</p>
 
-<h2 id="text-fit">6. Fitting text</h2>
-
-<h3 id="text-fit-property">6.1. <code><dfn data-property="text-fit">--satori-text-fit</dfn></code> <span class="status implemented">implemented</span></h3>
-<table class="def">
-  <tr><th>Syntax</th><td><code>none | [ fit | grow | shrink ] || contain</code></td></tr>
-  <tr><th>Initial</th><td><code>none</code></td></tr>
-  <tr><th>Applies to</th><td>elements with text</td></tr>
-  <tr><th>Inherited</th><td>no</td></tr>
-</table>
-<p>Scales the element's text so its longest line fills the width of the element's content box, the way a display line is set to the measure. The font size, letter spacing and word spacing of the element and its descendants are multiplied by one factor, so the text keeps its proportions; lines are measured as they'd lay out with no width limit, so the text doesn't wrap differently once scaled. <code>fit</code> scales up or down; <code>grow</code> only up and <code>shrink</code> only down. With <code>contain</code>, the text is also kept within the content box's height.</p>
-<p>The element's width must come from outside its text, from its container, a <code>width</code> or <code>flex-grow</code>: the text is measured in a first layout pass and the document is laid out again with the scaled sizes. Descendants that set their own font size in absolute units keep it, while sizes in <code>em</code> and percentages follow the scaled size. To set several lines to the same width, put each line in its own element, as in the example.</p>
-<div class="examples">
-  <figure><img data-subject="measure" data-css="--satori-text-fit: fit" src="images/text-fit.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-fit: fit</code> on each line</figcaption></figure>
-</div>
-
-<h2 id="rendering">7. Rendering notes</h2>
+<h2 id="rendering">6. Rendering notes</h2>
 <p>Each filter function compiles to SVG filter primitives, within the filter region Satori already computes for <code>filter</code>. Functions that draw outside the element, such as blurs, the chromatic spread and dilation, grow that region by how far they reach.</p>
 <ul>
   <li><code>--satori-noise()</code>: <code>feTurbulence</code> (fractal noise), <code>feBlend</code> in overlay mode, <code>feComposite</code>.</li>
   <li><code>--satori-motion-blur()</code>: copies of the element offset along the line and averaged in pairs, then a small <code>feGaussianBlur</code> across the steps. This keeps the length in user units at any resolution, which a convolution kernel wouldn't.</li>
   <li><code>--satori-gradient-map()</code>: lightness by <code>feColorMatrix</code>, then <code>feComponentTransfer</code> tables.</li>
-  <li><code>--satori-halftone()</code>: a dot field drawn as an SVG tile by <code>feImage</code> and repeated by <code>feTile</code>, compared with the element's darkness.</li>
+  <li><code>--satori-halftone()</code>: the screen as a field that's highest at the middle of each dot, the average of two cosines across the grid's two directions (one for lines), each a repeating <code>linearGradient</code> drawn over the filter region by <code>feImage</code>, in the image's coordinates. The element's darkness is remapped by a <code>feComponentTransfer</code> table, computed from the field's distribution, so that the share of ink equals it, then added to the field by an arithmetic <code>feComposite</code> with a slope that leaves about a pixel of soft edge. The field starts just above zero so that black inks everything and white nothing.</li>
   <li><code>--satori-chromatic-aberration()</code>: per-channel <code>feColorMatrix</code> and <code>feOffset</code>, added by <code>feComposite</code>.</li>
   <li><code>--satori-erode()</code> and <code>--satori-dilate()</code>: <code>feMorphology</code>.</li>
   <li><code>--satori-posterize()</code>: discrete <code>feComponentTransfer</code>.</li>
   <li><code>--satori-threshold()</code>: a steep <code>feColorMatrix</code>.</li>
   <li><code>--satori-misregister()</code>: <code>feFlood</code> and <code>feComposite</code> for the plate, <code>feOffset</code>, and <code>feBlend</code> in multiply mode.</li>
   <li><code>--satori-roughen()</code>: <code>feTurbulence</code> (fractal noise) driving <code>feDisplacementMap</code>.</li>
-  <li><code>--satori-pixelate()</code>: one pixel per block sampled through a grid made by <code>feFlood</code> and <code>feTile</code>, then spread over its block by <code>feOffset</code> copies at doubling distances, merged. A block's width is made of spans of powers of two side by side, so no copies overlap and translucent samples keep their exact alpha. Not <code>feMorphology</code>, whose kernel sizes renderers round differently.</li>
-  <li><code>--satori-dither()</code>: a Bayer matrix drawn as an SVG tile by <code>feImage</code>, repeated by <code>feTile</code> and compared with the element's darkness, as for halftones.</li>
-  <li><code>--satori-ascii()</code>: the pixelated darkness split into one band per character by discrete <code>feComponentTransfer</code> tables, each band filling with its character's glyph, an <code>feImage</code> tile, then merged.</li>
-  <li><code>--satori-vignette()</code>: a radial gradient by <code>feImage</code>, multiplied by <code>feBlend</code>.</li>
+  <li><code>--satori-pixelate()</code>: <code>feDisplacementMap</code> moves every pixel to sample the middle of its block, by a map that's a sawtooth across each block, in red for x and green for y. Since moving whole pixels doesn't blend them, translucent samples keep their exact alpha.</li>
+  <li><code>--satori-dither()</code>: the threshold of each cell computed from the bits of its column and row, drawn as stripes by <code>feImage</code> and combined by <code>feComposite</code>, then compared with the element's darkness, as for halftones.</li>
+  <li><code>--satori-ascii()</code>: the pixelated darkness split into one band per character by discrete <code>feComponentTransfer</code> tables, each band filling with its character's glyph, a <code>pattern</code> drawn by <code>feImage</code>, then merged.</li>
+  <li><code>--satori-vignette()</code>: a radial gradient over the element's border box by <code>feImage</code>, multiplied by <code>feBlend</code>.</li>
   <li><code>--satori-glitch()</code>: <code>feTurbulence</code> varying only vertically, stepped by a discrete <code>feComponentTransfer</code>, driving a horizontal <code>feDisplacementMap</code>.</li>
   <li><code>--satori-progressive-blur()</code>: four <code>feGaussianBlur</code> radii, each mixed in through a linear gradient mask by <code>feImage</code> and <code>feComposite</code>.</li>
 </ul>
-<p>Long shadows, warps, text paths and text fitting aren't filters: they compute new paths from the glyph outlines and box paths, so they need no renderer support beyond filling paths.</p>
+<p class="note">Browsers run filters at device pixels, which differ from the image's pixels on high-density screens and when zoomed, but draw <code>feImage</code> at CSS pixels and scale it up smoothly. So nothing is sampled on a grid of pixels or repeated from small tiles by <code>feTile</code>, whose sizes get rounded: images are drawn over the whole filter region in the image's coordinates, and the maps of pixelation and dithering are made only of what survives smooth scaling. The pixelation map is a triangle wave, which has no jumps, and stripes marking every other block, which are made hard again by a discrete <code>feComponentTransfer</code>, since halfway between two stripes is still exactly their edge. It's moved twice, as near the edges of blocks smooth scaling can move pixels a quarter of a pixel off the middle. The dithering thresholds are computed from stripes made hard the same way.</p>
+<p>Long shadows, warps and text paths aren't filters: they compute new paths from the glyph outlines and box paths, so they need no renderer support beyond filling paths.</p>
 <p>All of these filter primitives are part of SVG 1.1. Satori's tests check every function in librsvg, and the output renders the same in browsers and in resvg.</p>
 
-<h2 id="planned">8. Planned extensions</h2>
+<h2 id="planned">7. Planned extensions</h2>
 <p class="warning">The extensions in this section are proposals. They're listed so the naming stays consistent; the syntax may change before they're implemented.</p>
 
-<h3 id="planned-type">8.1. Type</h3>
+<h3 id="planned-type">7.1. Type</h3>
 <ul>
   <li><strong>Glyph control:</strong> <code>--satori-glyph-transform</code> (an offset, rotation, scale or typeface per glyph, cycled or seeded) and <code>--satori-glyph-clip</code> (drawing part of a glyph), for scattered and broken letterforms.</li>
   <li><strong>More outlines:</strong> <code>--satori-text-strokes: [&lt;length&gt; &lt;color&gt;]#</code>, several outlines around the glyphs, outermost last, for inline and outline lettering.</li>
   <li><strong>Extrusion:</strong> <code>--satori-extrude: &lt;length&gt; &lt;angle&gt;</code> and <code>--satori-extrude-fill</code>, three-dimensional sides from the same sweep as long shadows, with each side face filled by its own color or pattern.</li>
 </ul>
 
-<h3 id="planned-composition">8.2. Composition</h3>
+<h3 id="planned-composition">7.2. Composition</h3>
 <ul>
   <li><strong>Repetition:</strong> <code>--satori-repeat: &lt;integer&gt; &lt;length&gt; &lt;length&gt; fade?</code>, copies of an element stepped by an offset, for echoes and rhythms.</li>
   <li><strong>Knockout:</strong> <code>--satori-knockout: text</code>, text that cuts through its own element's background to what's behind. (Another element as a mask is the standard <code>mask-image: element(#id)</code>, which Satori supports.)</li>
   <li><strong>Patterns:</strong> <code>background-image: --satori-pattern(&lt;shape&gt; &lt;size&gt; &lt;angle&gt;? &lt;color&gt;#)</code>, for dots, crosses, triangles, checks and stripes beyond what repeating gradients can draw.</li>
 </ul>
 
-<h3 id="planned-filters">8.3. Filter functions</h3>
+<h3 id="planned-filters">7.3. Filter functions</h3>
 <ul>
-  <li><strong>Line and square screens:</strong> <code>--satori-halftone()</code> with <code>line</code> and <code>square</code> cells, for engraved looks.</li>
+  <li><strong>More screen shapes:</strong> <code>--satori-halftone()</code> with <code>square</code>, <code>ellipse</code> and <code>cross</code> dots.</li>
   <li><strong>Error diffusion:</strong> a Floyd–Steinberg-like dither, which SVG filters can't compute; it would need a precomputed image.</li>
 </ul>
 
