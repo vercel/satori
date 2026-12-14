@@ -83,8 +83,10 @@ export function getFilterExtent(
       extent += filter.value * 3
     } else if (filter.type === 'misregister') {
       extent += Math.abs(filter.offset)
-    } else if (filter.type === 'roughen') {
+    } else if (filter.type === 'roughen' || filter.type === 'glitch') {
       extent += filter.amount
+    } else if (filter.type === 'progressive-blur') {
+      extent += filter.radius * 3
     } else if (filter.type === 'drop-shadow') {
       extent +=
         filter.blurRadius * 3 +

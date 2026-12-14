@@ -1,5 +1,6 @@
 import type { BackdropFilter } from '../parser/backdrop-filter.js'
 import { buildXMLString } from '../utils.js'
+import { ASCII_GLYPHS, buildAsciiGlyph } from './ascii-glyphs.js'
 
 export function backdropFilter({
   id,
@@ -787,8 +788,427 @@ function buildSatoriPrimitives(
         })
       )
     }
+
+    case 'pixelate': {
+      const size = oddPixels(filter.size)
+      return pixelate(input, size, size, n, result)
+    }
+
+    case 'dither': {
+      // An 8×8 Bayer matrix of thresholds, each a square of `cell`, tiled,
+      // and ink wherever the element is darker than the threshold there.
+      // Transparent areas count as paper. Cells of 3px and more sample the
+      // element at their centers first, so each is all ink or none.
+      const cell =
+        filter.cell < 3
+          ? Math.max(1, Math.round(filter.cell))
+          : oddPixels(filter.cell)
+      const size = cell * 8
+      let rects = ''
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          // The tile holds the inverse of each threshold, so darkness plus
+          // the tile minus one, which keeps alpha at one, is darkness minus
+          // the threshold.
+          const level = Math.round((1 - (BAYER[y][x] + 0.5) / 64) * 255)
+          rects += `<rect x="${x * cell}" y="${
+            y * cell
+          }" width="${cell}" height="${cell}" fill="rgb(${level},${level},${level})"/>`
+        }
+      }
+      const tile = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">${rects}</svg>`
+      const source = cell >= 3 ? n('pixels') : input
+      return (
+        (cell >= 3 ? pixelate(input, cell, cell, n, n('pixels')) : '') +
+        onPaper(source, n, n('paper')) +
+        buildXMLString('feColorMatrix', {
+          in: n('paper'),
+          type: 'matrix',
+          values: grayMatrix(
+            LUMINANCE.map((w) => -w),
+            1
+          ),
+          result: n('dark'),
+        }) +
+        buildXMLString('feImage', {
+          href: `data:image/svg+xml;utf8,${encodeURIComponent(tile)}`,
+          x: 0,
+          y: 0,
+          width: size,
+          height: size,
+          preserveAspectRatio: 'none',
+          result: n('tile'),
+        }) +
+        buildXMLString('feTile', { in: n('tile'), result: n('field') }) +
+        buildXMLString('feComposite', {
+          in: n('dark'),
+          in2: n('field'),
+          operator: 'arithmetic',
+          k2: 1,
+          k3: 1,
+          k4: -1,
+          result: n('over'),
+        }) +
+        buildXMLString('feColorMatrix', {
+          in: n('over'),
+          type: 'matrix',
+          values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 255 0 0 0 0',
+          result: n('mask'),
+        }) +
+        buildXMLString('feFlood', {
+          'flood-color': filter.color,
+          result: n('ink'),
+        }) +
+        buildXMLString('feComposite', {
+          in: n('ink'),
+          in2: n('mask'),
+          operator: 'in',
+          result,
+        })
+      )
+    }
+
+    case 'ascii': {
+      // Cells sampled at their centers, their darkness (transparent counts as
+      // paper) picks a character of the ramp: one layer per character, its
+      // glyph tiled over the cells of its band of darkness.
+      const width = oddPixels(filter.cell)
+      const height = oddPixels((filter.cell * 4) / 3)
+      const chars = [...filter.ramp]
+      let primitives =
+        pixelate(input, width, height, n, n('pixels')) +
+        onPaper(n('pixels'), n, n('paper')) +
+        buildXMLString('feColorMatrix', {
+          in: n('paper'),
+          type: 'matrix',
+          values: `0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${LUMINANCE.map(
+            (w) => -w
+          ).join(' ')} 0 1`,
+          result: n('dark'),
+        })
+      const layers: string[] = []
+      chars.forEach((char, i) => {
+        if (!ASCII_GLYPHS[char].length) return
+        const tile = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${buildAsciiGlyph(
+          char,
+          width,
+          height,
+          filter.color
+        )}</svg>`
+        primitives +=
+          buildXMLString(
+            'feComponentTransfer',
+            { in: n('dark'), result: n(`band${i}`) },
+            buildXMLString('feFuncA', {
+              type: 'discrete',
+              tableValues: chars.map((_, j) => (j === i ? 1 : 0)).join(' '),
+            })
+          ) +
+          buildXMLString('feImage', {
+            href: `data:image/svg+xml;utf8,${encodeURIComponent(tile)}`,
+            x: 0,
+            y: 0,
+            width,
+            height,
+            preserveAspectRatio: 'none',
+            result: n(`glyph${i}`),
+          }) +
+          buildXMLString('feTile', {
+            in: n(`glyph${i}`),
+            result: n(`field${i}`),
+          }) +
+          buildXMLString('feComposite', {
+            in: n(`field${i}`),
+            in2: n(`band${i}`),
+            operator: 'in',
+            result: n(`layer${i}`),
+          })
+        layers.push(n(`layer${i}`))
+      })
+      return (
+        primitives +
+        (layers.length
+          ? buildXMLString(
+              'feMerge',
+              { result },
+              layers
+                .map((layer) => buildXMLString('feMergeNode', { in: layer }))
+                .join('')
+            )
+          : buildXMLString('feFlood', { 'flood-opacity': 0, result }))
+      )
+    }
+
+    case 'vignette': {
+      // A radial gradient from clear in the middle to the color at the
+      // corners, over the filter region, multiplied onto the element.
+      const image =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">' +
+        `<radialGradient id="v" cx="50%" cy="50%" r="71%"><stop offset="0.35" stop-color="${filter.color}" stop-opacity="0"/><stop offset="1" stop-color="${filter.color}" stop-opacity="${filter.amount}"/></radialGradient>` +
+        '<rect width="100" height="100" fill="#fff"/><rect width="100" height="100" fill="url(#v)"/></svg>'
+      return (
+        buildXMLString('feImage', {
+          href: `data:image/svg+xml;utf8,${encodeURIComponent(image)}`,
+          preserveAspectRatio: 'none',
+          result: n('shade'),
+        }) +
+        buildXMLString('feBlend', {
+          in: input,
+          in2: n('shade'),
+          mode: 'multiply',
+          result: n('blend'),
+        }) +
+        buildXMLString('feComposite', {
+          in: n('blend'),
+          in2: input,
+          operator: 'in',
+          result,
+        })
+      )
+    }
+
+    case 'glitch': {
+      // Noise that only changes from top to bottom, cut into steps, shifts
+      // rows sideways: most steps stay put, some jump by up to `amount`.
+      const random = seeded(filter.seed)
+      const offsets = Array.from({ length: 24 }, () =>
+        random() < 0.55 ? 0.5 : round(random(), 3)
+      ).join(' ')
+      return (
+        buildXMLString('feTurbulence', {
+          type: 'fractalNoise',
+          baseFrequency: `0 ${round(1 / (filter.band * 4), 5)}`,
+          numOctaves: 2,
+          seed: filter.seed,
+          result: n('noise'),
+        }) +
+        buildXMLString(
+          'feComponentTransfer',
+          { in: n('noise'), result: n('rows') },
+          buildXMLString('feFuncR', {
+            type: 'discrete',
+            tableValues: offsets,
+          }) +
+            buildXMLString('feFuncG', {
+              type: 'discrete',
+              tableValues: '0.5',
+            })
+        ) +
+        buildXMLString('feDisplacementMap', {
+          in: input,
+          in2: n('rows'),
+          scale: round(filter.amount * 2),
+          xChannelSelector: 'R',
+          yChannelSelector: 'G',
+          result,
+        })
+      )
+    }
+
+    case 'progressive-blur': {
+      // Blurs of growing radius, each mixed in along its stretch of a linear
+      // gradient across the filter region, so the blur grows smoothly.
+      if (!filter.radius)
+        return buildXMLString('feOffset', { in: input, result })
+      const steps = 4
+      const radians = (filter.angle * Math.PI) / 180
+      const dx = Math.sin(radians) / 2
+      const dy = -Math.cos(radians) / 2
+      let primitives = ''
+      let current = input
+      for (let i = 1; i <= steps; i++) {
+        const image =
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" preserveAspectRatio="none">' +
+          `<linearGradient id="p" x1="${round(0.5 - dx)}" y1="${round(
+            0.5 - dy
+          )}" x2="${round(0.5 + dx)}" y2="${round(0.5 + dy)}">` +
+          `<stop offset="${round(
+            (i - 1) / steps
+          )}" stop-opacity="0"/><stop offset="${round(
+            i / steps
+          )}" stop-opacity="1"/></linearGradient>` +
+          '<rect width="1" height="1" fill="url(#p)"/></svg>'
+        const next = i === steps ? result : n(`mix${i}`)
+        primitives +=
+          buildXMLString('feGaussianBlur', {
+            in: input,
+            stdDeviation: round((filter.radius * i) / steps),
+            result: n(`blur${i}`),
+          }) +
+          buildXMLString('feImage', {
+            href: `data:image/svg+xml;utf8,${encodeURIComponent(image)}`,
+            preserveAspectRatio: 'none',
+            result: n(`mask${i}`),
+          }) +
+          buildXMLString('feComposite', {
+            in: n(`blur${i}`),
+            in2: n(`mask${i}`),
+            operator: 'in',
+            result: n(`in${i}`),
+          }) +
+          buildXMLString('feComposite', {
+            in: current,
+            in2: n(`mask${i}`),
+            operator: 'out',
+            result: n(`out${i}`),
+          }) +
+          buildXMLString('feComposite', {
+            in: n(`in${i}`),
+            in2: n(`out${i}`),
+            operator: 'arithmetic',
+            k2: 1,
+            k3: 1,
+            result: next,
+          })
+        current = next
+      }
+      return primitives
+    }
   }
   return undefined
+}
+
+/** A whole, odd number of pixels, at least one: a cell with a middle pixel. */
+function oddPixels(value: number) {
+  return Math.max(1, 2 * Math.round((value - 1) / 2) + 1)
+}
+
+/**
+ * Blocks of `width` × `height` from the top left of the image, each the color
+ * at its middle pixel: a pixel sampled per block, then spread over the block.
+ */
+function pixelate(
+  input: string,
+  width: number,
+  height: number,
+  n: (suffix: string) => string,
+  result: string
+) {
+  if (width <= 1 && height <= 1)
+    return buildXMLString('feOffset', { in: input, result })
+  const rx = (width - 1) / 2
+  const ry = (height - 1) / 2
+  // Each sample is spread over its block by merging copies of the samples
+  // shifted by doubling distances, not by `feMorphology`, whose kernel size
+  // renderers round differently (resvg's is a pixel narrower), which leaves
+  // seams. Copies never overlap, so translucent samples (at antialiased
+  // edges) stay exact too: a length is made of spans of powers of two, side
+  // by side.
+  let primitives = ''
+  let current = n('samples')
+  let step = 0
+  const shift = (from: string, by: number, axis: 'x' | 'y') => {
+    const shifted = n(`s${step++}`)
+    primitives += buildXMLString('feOffset', {
+      in: from,
+      dx: axis === 'x' ? by : 0,
+      dy: axis === 'y' ? by : 0,
+      result: shifted,
+    })
+    return shifted
+  }
+  const merge = (inputs: string[]) => {
+    const merged = n(`m${step++}`)
+    primitives += buildXMLString(
+      'feMerge',
+      { result: merged },
+      inputs.map((i) => buildXMLString('feMergeNode', { in: i })).join('')
+    )
+    return merged
+  }
+  const spread = (length: number, axis: 'x' | 'y') => {
+    // spans[k] covers 2^k pixels from the left (or top) of each block.
+    const spans = [current]
+    while (2 ** spans.length <= length) {
+      const last = spans[spans.length - 1]
+      const half = 2 ** (spans.length - 1)
+      spans.push(merge([last, shift(last, half, axis)]))
+    }
+    const parts: string[] = []
+    let offset = 0
+    for (let k = spans.length - 1; k >= 0; k--) {
+      if (!(length & (2 ** k))) continue
+      parts.push(offset ? shift(spans[k], offset, axis) : spans[k])
+      offset += 2 ** k
+    }
+    current = parts.length === 1 ? parts[0] : merge(parts)
+  }
+  spread(width, 'x')
+  spread(height, 'y')
+  return (
+    // A sample at the top left pixel of each block; spread right and down.
+    buildXMLString('feFlood', {
+      'flood-color': '#fff',
+      x: 0,
+      y: 0,
+      width: 1,
+      height: 1,
+      result: n('dot'),
+    }) +
+    buildXMLString('feComposite', {
+      in: n('dot'),
+      in2: n('dot'),
+      operator: 'over',
+      x: 0,
+      y: 0,
+      width,
+      height,
+      result: n('cell'),
+    }) +
+    buildXMLString('feTile', { in: n('cell'), result: n('grid') }) +
+    // Sampled at the middle of each block: the image shifted so that pixel
+    // lands on the block's top left.
+    buildXMLString('feOffset', {
+      in: input,
+      dx: -rx,
+      dy: -ry,
+      result: n('centered'),
+    }) +
+    buildXMLString('feComposite', {
+      in: n('centered'),
+      in2: n('grid'),
+      operator: 'in',
+      result: n('samples'),
+    }) +
+    primitives +
+    buildXMLString('feOffset', { in: current, result })
+  )
+}
+
+/** The input over white paper, so transparent areas count as light. */
+function onPaper(input: string, n: (suffix: string) => string, result: string) {
+  return (
+    buildXMLString('feFlood', { 'flood-color': '#fff', result: n('white') }) +
+    buildXMLString('feComposite', {
+      in: input,
+      in2: n('white'),
+      operator: 'over',
+      result,
+    })
+  )
+}
+
+const BAYER = [
+  [0, 32, 8, 40, 2, 34, 10, 42],
+  [48, 16, 56, 24, 50, 18, 58, 26],
+  [12, 44, 4, 36, 14, 46, 6, 38],
+  [60, 28, 52, 20, 62, 30, 54, 22],
+  [3, 35, 11, 43, 1, 33, 9, 41],
+  [51, 19, 59, 27, 49, 17, 57, 25],
+  [15, 47, 7, 39, 13, 45, 5, 37],
+  [63, 31, 55, 23, 61, 29, 53, 21],
+]
+
+/** A repeatable sequence of numbers in [0, 1) from a seed (mulberry32). */
+function seeded(seed: number) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
 }
 
 /**
@@ -813,10 +1233,16 @@ export function getExpansion(filters: BackdropFilter[]) {
       filter.type === 'chromatic-aberration' ||
       filter.type === 'dilate' ||
       filter.type === 'misregister' ||
-      filter.type === 'roughen'
+      filter.type === 'roughen' ||
+      filter.type === 'glitch' ||
+      filter.type === 'progressive-blur'
     ) {
       const reach =
-        filter.type === 'motion-blur'
+        filter.type === 'glitch'
+          ? filter.amount
+          : filter.type === 'progressive-blur'
+          ? filter.radius * 3
+          : filter.type === 'motion-blur'
           ? filter.length / 2 + 2
           : filter.type === 'chromatic-aberration'
           ? Math.abs(filter.spread)

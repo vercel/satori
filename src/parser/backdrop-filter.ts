@@ -1,6 +1,7 @@
 import cssColorParse from 'parse-css-color'
 
 import { calcDegree, lengthToNumber, splitEffects } from '../utils.js'
+import { ASCII_GLYPHS, ASCII_RAMP } from '../builder/ascii-glyphs.js'
 
 export type BackdropFilter =
   /** `blur(x y)`, a Satori extension, blurs each axis by its own radius. */
@@ -60,6 +61,24 @@ export type SatoriFilter =
    * the uneven edge of letterpress, cut paper or a worn stamp.
    */
   | { type: 'roughen'; amount: number; scale: number; seed: number }
+  /** Square blocks of `size`, each the color of the element at its center. */
+  | { type: 'pixelate'; size: number }
+  /**
+   * Ordered (Bayer) dithering: pixels of `cell` in `color` wherever the
+   * element is darker than the matrix's threshold there; transparent between.
+   */
+  | { type: 'dither'; cell: number; color: string }
+  /**
+   * ASCII art: the element in cells `cell` wide (and 4/3 as tall), each drawn
+   * as the character of `ramp`, from light to dark, matching its darkness.
+   */
+  | { type: 'ascii'; cell: number; ramp: string; color: string }
+  /** Edges darkened towards `color` by `amount`, like an old lens. */
+  | { type: 'vignette'; amount: number; color: string }
+  /** Horizontal bands of `band` height shifted sideways by up to `amount`. */
+  | { type: 'glitch'; amount: number; band: number; seed: number }
+  /** A blur growing from none to `radius` along `angle`, like a gradient. */
+  | { type: 'progressive-blur'; radius: number; angle: number }
 
 /**
  * The Satori filter functions, without their `--satori-` prefix. Each is
@@ -77,6 +96,12 @@ export const SATORI_FILTER_FUNCTIONS = [
   'threshold',
   'misregister',
   'roughen',
+  'pixelate',
+  'dither',
+  'ascii',
+  'vignette',
+  'glitch',
+  'progressive-blur',
 ] as const
 
 /** A reference to an SVG `<filter>` of the document, by its `id`. */
@@ -315,6 +340,65 @@ function parseSatoriFilter(
         amount: Math.max(0, length(parts[0], 1)),
         scale: positive(length(parts[1], 3)),
         seed: Math.round(Number(parts[2] ?? 0)) || 0,
+      }
+    case 'pixelate':
+      return { type: 'pixelate', size: positive(length(parts[0], 8)) }
+    case 'dither':
+    case 'vignette': {
+      const rest: string[] = []
+      let color = 'black'
+      for (const part of parts) {
+        if (cssColorParse(part === 'currentcolor' ? currentColor : part)) {
+          color = part === 'currentcolor' ? currentColor : part
+        } else rest.push(part)
+      }
+      if (rest.length > 1) {
+        throw new Error(`Invalid \`${fn}\` value in \`${property}\`.`)
+      }
+      return name === 'dither'
+        ? { type: 'dither', cell: positive(length(rest[0], 2)), color }
+        : {
+            type: 'vignette',
+            amount: Math.min(resolveAmount(rest[0] ?? '0.5', fn, property), 1),
+            color,
+          }
+    }
+    case 'ascii': {
+      // The ramp is a quoted string, which can hold spaces.
+      const quoted = argument.match(/(["'])(.*?)\1/)
+      const ramp = quoted ? quoted[2] : ASCII_RAMP
+      let color = 'black'
+      const rest: string[] = []
+      const others = quoted
+        ? splitEffects(argument.replace(quoted[0], ' '), /\s/).filter(Boolean)
+        : parts
+      for (const part of others) {
+        if (cssColorParse(part === 'currentcolor' ? currentColor : part)) {
+          color = part === 'currentcolor' ? currentColor : part
+        } else rest.push(part)
+      }
+      const unknown = [...ramp].filter((char) => !(char in ASCII_GLYPHS))
+      if (ramp.length < 2 || unknown.length || rest.length > 1) {
+        throw new Error(
+          `Invalid \`${fn}\` value in \`${property}\`: the ramp needs two or more of the characters ${JSON.stringify(
+            Object.keys(ASCII_GLYPHS).join('')
+          )}.`
+        )
+      }
+      return { type: 'ascii', cell: positive(length(rest[0], 10)), ramp, color }
+    }
+    case 'glitch':
+      return {
+        type: 'glitch',
+        amount: Math.max(0, length(parts[0], 12)),
+        band: positive(length(parts[1], 8)),
+        seed: Math.round(Number(parts[2] ?? 0)) || 0,
+      }
+    case 'progressive-blur':
+      return {
+        type: 'progressive-blur',
+        radius: Math.max(0, length(parts[0], 8)),
+        angle: angle(parts[1], 180),
       }
   }
   throw new Error(`Unsupported \`${fn}\` in \`${property}\`.`)

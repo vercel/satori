@@ -80,6 +80,12 @@
       <li><a href="#threshold"><code>--satori-threshold()</code></a></li>
       <li><a href="#misregister"><code>--satori-misregister()</code></a></li>
       <li><a href="#roughen"><code>--satori-roughen()</code></a></li>
+      <li><a href="#pixelate"><code>--satori-pixelate()</code></a></li>
+      <li><a href="#dither"><code>--satori-dither()</code></a></li>
+      <li><a href="#ascii"><code>--satori-ascii()</code></a></li>
+      <li><a href="#vignette"><code>--satori-vignette()</code></a></li>
+      <li><a href="#glitch"><code>--satori-glitch()</code></a></li>
+      <li><a href="#progressive-blur"><code>--satori-progressive-blur()</code></a></li>
     </ol>
   </li>
   <li><a href="#long-shadow">Long shadows</a></li>
@@ -254,6 +260,71 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <figure><img data-filter="--satori-roughen(3px 12px 7)" src="images/roughen-coarse.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-roughen(3px 12px 7)</code></figcaption></figure>
 </div>
 
+<h3 id="pixelate">2.12. <code><dfn data-function="pixelate">--satori-pixelate()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-pixelate( &lt;length&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>8px</code></td></tr>
+</table>
+<p>Square blocks of the size, each filled with the color at its middle, like a low-resolution bitmap. The size is rounded to a whole, odd number of pixels, so each block has a middle pixel. Blocks are aligned to the image's top left corner, not the element's, so elements pixelated alike share a grid.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-pixelate(9px)" src="images/pixelate.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-pixelate(9px)</code></figcaption></figure>
+</div>
+
+<h3 id="dither">2.13. <code><dfn data-function="dither">--satori-dither()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-dither( &lt;length&gt;? &lt;color&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>2px black</code></td></tr>
+</table>
+<p>Ordered dithering with an 8×8 Bayer matrix: pixels of the length in the color, wherever the element is darker than the matrix's threshold there, and transparent between, as on a one-bit screen. Transparent areas of the element count as paper. Pixels of 3px and more are rounded to an odd number of pixels and sample the element at their middle, so each is all ink or none.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-dither(2px #111)" src="images/dither.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-dither(2px #111)</code></figcaption></figure>
+  <figure><img data-filter="--satori-dither(5px #1b2a6b)" src="images/dither-coarse.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-dither(5px #1b2a6b)</code></figcaption></figure>
+</div>
+
+<h3 id="ascii">2.14. <code><dfn data-function="ascii">--satori-ascii()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-ascii( &lt;length&gt;? &lt;string&gt;? &lt;color&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>10px " .:-=+*#%@" black</code></td></tr>
+  <tr><th>Parameters</th><td>The width of a character cell (4/3 as tall); the ramp of characters, from light to dark; and the color of the characters.</td></tr>
+</table>
+<p>ASCII art: the element in cells, each drawn as the character of the ramp that matches its darkness, on transparent; transparent areas of the element count as paper. A space draws nothing. The characters are a built-in 5×7 pixel font, since filters can't use the document's fonts, so a ramp may only use these characters: space, <code>.,:;'`-_~=+*^!|/\&lt;&gt;[]il1o0xX?#%&amp;$8BMW@█</code>. Cell sizes are rounded to odd numbers of pixels; on a gradient, the result is the "ASCII gradient" of terminal art.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-ascii(8px)" src="images/ascii.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-ascii(8px)</code></figcaption></figure>
+  <figure><img data-filter="--satori-ascii(10px ' .:+#@' #1b2a6b)" src="images/ascii-ramp.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-ascii(10px " .:+#@" #1b2a6b)</code></figcaption></figure>
+</div>
+
+<h3 id="vignette">2.15. <code><dfn data-function="vignette">--satori-vignette()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-vignette( &lt;number&gt;? &lt;color&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>0.5 black</code></td></tr>
+</table>
+<p>Darkens the element towards its corners, multiplying it by a radial gradient from clear, inside the middle third, to the color at the amount, in the corners, like the falloff of an old lens. The gradient spans the filter region, which is the element's box unless other functions in the filter reach outside it. With a sepia or a gradient map, grain and a little blur, it makes a photograph look old.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-vignette(0.8)" data-paper src="images/vignette.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-vignette(0.8)</code> on the paper too</figcaption></figure>
+  <figure><img data-filter="sepia(0.5) --satori-gradient-map(#2b1d14, #f1e2c2) --satori-vignette(0.6 #3a2210) --satori-noise(0.2 1px)" data-paper src="images/vintage.jpg" alt="" width="360" height="200"><figcaption><code>filter: sepia(0.5) --satori-gradient-map(#2b1d14, #f1e2c2) --satori-vignette(0.6 #3a2210) --satori-noise(0.2 1px)</code></figcaption></figure>
+</div>
+
+<h3 id="glitch">2.16. <code><dfn data-function="glitch">--satori-glitch()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-glitch( [ &lt;length&gt; &lt;length&gt;? &lt;integer&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>12px 8px 0</code></td></tr>
+  <tr><th>Parameters</th><td>How far bands move sideways, at most; about how tall a band is; and a seed.</td></tr>
+</table>
+<p>Cuts the element into horizontal bands and shifts some of them sideways, like a damaged video signal or a slipped scan. Most bands stay in place. The bands come from noise, so their exact pattern differs between renderers, as noise does; the seed picks another pattern.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-glitch(14px 6px 3)" src="images/glitch.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-glitch(14px 6px 3)</code></figcaption></figure>
+</div>
+
+<h3 id="progressive-blur">2.17. <code><dfn data-function="progressive-blur">--satori-progressive-blur()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-progressive-blur( [ &lt;length&gt; &lt;angle&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>8px 180deg</code></td></tr>
+</table>
+<p>A blur that grows from none to the radius across the element, in the direction of the angle, which is a <code>linear-gradient()</code> angle: <code>180deg</code> blurs more towards the bottom, <code>90deg</code> towards the right. Four blurs of growing radius are mixed along a gradient, so the blur grows smoothly. Like <code>blur()</code>, it reaches three times the radius beyond the element.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-progressive-blur(10px 90deg)" src="images/progressive-blur.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-progressive-blur(10px 90deg)</code></figcaption></figure>
+</div>
+
 <h2 id="long-shadow">3. Long shadows</h2>
 
 <h3 id="long-shadow-property">3.1. <code><dfn data-property="long-shadow">--satori-long-shadow</dfn></code> <span class="status implemented">implemented</span></h3>
@@ -395,6 +466,12 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <li><code>--satori-threshold()</code>: a steep <code>feColorMatrix</code>.</li>
   <li><code>--satori-misregister()</code>: <code>feFlood</code> and <code>feComposite</code> for the plate, <code>feOffset</code>, and <code>feBlend</code> in multiply mode.</li>
   <li><code>--satori-roughen()</code>: <code>feTurbulence</code> (fractal noise) driving <code>feDisplacementMap</code>.</li>
+  <li><code>--satori-pixelate()</code>: one pixel per block sampled through a grid made by <code>feFlood</code> and <code>feTile</code>, then spread over its block by <code>feOffset</code> copies at doubling distances, merged. Not <code>feMorphology</code>, whose kernel sizes renderers round differently.</li>
+  <li><code>--satori-dither()</code>: a Bayer matrix drawn as an SVG tile by <code>feImage</code>, repeated by <code>feTile</code> and compared with the element's darkness, as for halftones.</li>
+  <li><code>--satori-ascii()</code>: the pixelated darkness split into one band per character by discrete <code>feComponentTransfer</code> tables, each band filling with its character's glyph, an <code>feImage</code> tile, then merged.</li>
+  <li><code>--satori-vignette()</code>: a radial gradient by <code>feImage</code>, multiplied by <code>feBlend</code>.</li>
+  <li><code>--satori-glitch()</code>: <code>feTurbulence</code> varying only vertically, stepped by a discrete <code>feComponentTransfer</code>, driving a horizontal <code>feDisplacementMap</code>.</li>
+  <li><code>--satori-progressive-blur()</code>: four <code>feGaussianBlur</code> radii, each mixed in through a linear gradient mask by <code>feImage</code> and <code>feComposite</code>.</li>
 </ul>
 <p>Long shadows, warps, text paths and text fitting aren't filters: they compute new paths from the glyph outlines and box paths, so they need no renderer support beyond filling paths.</p>
 <p>All of these filter primitives are part of SVG 1.1. Satori's tests check every function in librsvg, and the output renders the same in browsers and in resvg.</p>
@@ -418,8 +495,8 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
 
 <h3 id="planned-filters">8.3. Filter functions</h3>
 <ul>
-  <li><strong>Line and square screens:</strong> <code>--satori-halftone()</code> with <code>line</code> and <code>square</code> cells, and an ordered dither, for engraved and bitmap looks.</li>
-  <li><strong>Progressive blur:</strong> <code>--satori-blur-gradient(&lt;length&gt; &lt;angle&gt;)</code>, a blur that grows across the element.</li>
+  <li><strong>Line and square screens:</strong> <code>--satori-halftone()</code> with <code>line</code> and <code>square</code> cells, for engraved looks.</li>
+  <li><strong>Error diffusion:</strong> a Floyd–Steinberg-like dither, which SVG filters can't compute; it would need a precomputed image.</li>
 </ul>
 
 </main>

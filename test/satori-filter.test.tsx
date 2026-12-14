@@ -73,6 +73,12 @@ describe('Satori filter functions', () => {
     ['a threshold', '--satori-threshold(0.5)'],
     ['misregistration', '--satori-misregister(5px 30deg #e5322b)'],
     ['rough edges', '--satori-roughen(2px 4px 3)'],
+    ['pixelation', '--satori-pixelate(7px)'],
+    ['dithering', '--satori-dither(2px #1b2a6b)'],
+    ['ascii art', '--satori-ascii(6px)'],
+    ['a vignette', '--satori-vignette(0.8)'],
+    ['a glitch', '--satori-glitch(10px 5px 2)'],
+    ['a progressive blur', '--satori-progressive-blur(8px)'],
   ]
 
   for (const [name, filter] of cases) {
@@ -105,5 +111,12 @@ describe('Satori filter functions', () => {
         fonts,
       })
     ).rejects.toThrow('two colors')
+    await expect(
+      satori(subject('--satori-ascii(6px "ab")'), {
+        width: 200,
+        height: 120,
+        fonts,
+      })
+    ).rejects.toThrow('ramp')
   })
 })
