@@ -265,7 +265,7 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <tr><th>Syntax</th><td><code>--satori-pixelate( &lt;length&gt;? )</code></td></tr>
   <tr><th>Defaults</th><td><code>8px</code></td></tr>
 </table>
-<p>Square blocks of the size, each filled with the color at its middle, like a low-resolution bitmap. The size is rounded to a whole, odd number of pixels, so each block has a middle pixel. Blocks are aligned to the image's top left corner, not the element's, so elements pixelated alike share a grid.</p>
+<p>Square blocks of the size, each filled with the color at its middle, like a low-resolution bitmap. The size is rounded to a whole, odd number of pixels, so each block has a middle pixel. Blocks are aligned to the image's top left corner, not the element's, so elements pixelated alike share a grid. A block whose middle falls on a translucent pixel, such as an antialiased edge, is evenly translucent.</p>
 <div class="examples">
   <figure><img data-filter="--satori-pixelate(9px)" src="images/pixelate.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-pixelate(9px)</code></figcaption></figure>
 </div>
@@ -275,7 +275,7 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <tr><th>Syntax</th><td><code>--satori-dither( &lt;length&gt;? &lt;color&gt;? )</code></td></tr>
   <tr><th>Defaults</th><td><code>2px black</code></td></tr>
 </table>
-<p>Ordered dithering with an 8×8 Bayer matrix: pixels of the length in the color, wherever the element is darker than the matrix's threshold there, and transparent between, as on a one-bit screen. Transparent areas of the element count as paper. Pixels of 3px and more are rounded to an odd number of pixels and sample the element at their middle, so each is all ink or none.</p>
+<p>Ordered dithering with an 8×8 Bayer matrix: pixels of the length in the color, wherever the element is darker than the matrix's threshold there, and transparent between, as on a one-bit screen. Transparent areas of the element count as paper. Pixels of 3px and more are rounded to an odd number of pixels and sample the element at their middle, so each is all ink or none. A solid dark shape dithers to solid ink: the pattern shows only where the element has tone, as on a gradient or a photograph.</p>
 <div class="examples">
   <figure><img data-filter="--satori-dither(2px #111)" src="images/dither.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-dither(2px #111)</code></figcaption></figure>
   <figure><img data-filter="--satori-dither(5px #1b2a6b)" src="images/dither-coarse.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-dither(5px #1b2a6b)</code></figcaption></figure>
@@ -287,7 +287,7 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <tr><th>Defaults</th><td><code>10px " .:-=+*#%@" black</code></td></tr>
   <tr><th>Parameters</th><td>The width of a character cell (4/3 as tall); the ramp of characters, from light to dark; and the color of the characters.</td></tr>
 </table>
-<p>ASCII art: the element in cells, each drawn as the character of the ramp that matches its darkness, on transparent; transparent areas of the element count as paper. A space draws nothing. The characters are a built-in 5×7 pixel font, since filters can't use the document's fonts, so a ramp may only use these characters: space, <code>.,:;'`-_~=+*^!|/\&lt;&gt;[]il1o0xX?#%&amp;$8BMW@█</code>. Cell sizes are rounded to odd numbers of pixels; on a gradient, the result is the "ASCII gradient" of terminal art.</p>
+<p>ASCII art: the element in cells, each drawn as the character of the ramp that matches its darkness, on transparent; transparent areas of the element count as paper. A space draws nothing. The characters are a built-in 5×7 pixel font, since filters can't use the document's fonts, so a ramp may only use these characters: space, <code>.,:;'`-_~=+*^!|/\&lt;&gt;[]il1o0xX?#%&amp;$8BMW@█</code>. Cell sizes are rounded to odd numbers of pixels; on a gradient, the result is the "ASCII gradient" of terminal art. A solid shape has one darkness, so it's drawn in one character; fill it with a gradient (on text, with <code>background-clip: text</code>) to use the whole ramp.</p>
 <div class="examples">
   <figure><img data-filter="--satori-ascii(8px)" src="images/ascii.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-ascii(8px)</code></figcaption></figure>
   <figure><img data-filter="--satori-ascii(10px ' .:+#@' #1b2a6b)" src="images/ascii-ramp.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-ascii(10px " .:+#@" #1b2a6b)</code></figcaption></figure>
@@ -466,7 +466,7 @@ filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code
   <li><code>--satori-threshold()</code>: a steep <code>feColorMatrix</code>.</li>
   <li><code>--satori-misregister()</code>: <code>feFlood</code> and <code>feComposite</code> for the plate, <code>feOffset</code>, and <code>feBlend</code> in multiply mode.</li>
   <li><code>--satori-roughen()</code>: <code>feTurbulence</code> (fractal noise) driving <code>feDisplacementMap</code>.</li>
-  <li><code>--satori-pixelate()</code>: one pixel per block sampled through a grid made by <code>feFlood</code> and <code>feTile</code>, then spread over its block by <code>feOffset</code> copies at doubling distances, merged. Not <code>feMorphology</code>, whose kernel sizes renderers round differently.</li>
+  <li><code>--satori-pixelate()</code>: one pixel per block sampled through a grid made by <code>feFlood</code> and <code>feTile</code>, then spread over its block by <code>feOffset</code> copies at doubling distances, merged. A block's width is made of spans of powers of two side by side, so no copies overlap and translucent samples keep their exact alpha. Not <code>feMorphology</code>, whose kernel sizes renderers round differently.</li>
   <li><code>--satori-dither()</code>: a Bayer matrix drawn as an SVG tile by <code>feImage</code>, repeated by <code>feTile</code> and compared with the element's darkness, as for halftones.</li>
   <li><code>--satori-ascii()</code>: the pixelated darkness split into one band per character by discrete <code>feComponentTransfer</code> tables, each band filling with its character's glyph, an <code>feImage</code> tile, then merged.</li>
   <li><code>--satori-vignette()</code>: a radial gradient by <code>feImage</code>, multiplied by <code>feBlend</code>.</li>
