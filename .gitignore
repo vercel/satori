@@ -7,6 +7,7 @@ node_modules
 .turbo
 dist
 .pnpm-debug.log
+.pnpm-store
 __diff_output__
 .eslintcache
 coverage
