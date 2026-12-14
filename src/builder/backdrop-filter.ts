@@ -808,9 +808,103 @@ function buildSatoriPrimitives(
       )
     }
 
-    case 'pixelate': {
-      const size = oddPixels(filter.size)
-      return pixelate(input, size, size, n, result, region)
+    case 'pixelate':
+      return pixelate(
+        input,
+        oddPixels(filter.size),
+        oddPixels(filter.height),
+        n,
+        result,
+        region
+      )
+
+    case 'palette':
+      return palette(filter.colors, filter.dither, input, n, result, region)
+
+    case 'lens':
+      return lens(filter.depth, filter.edge, input, n, result, region, box)
+
+    case 'scanlines': {
+      // A line profile like a CRT's beam: bright in the middle of each line,
+      // darkest between lines, as a smooth repeating gradient (so it scales
+      // smoothly in browsers), multiplied onto the element.
+      const stops = Array.from({ length: 13 }, (_, i) => {
+        const t = i / 12
+        const level = Math.round(
+          (1 - (filter.strength * (1 - Math.cos(2 * Math.PI * t))) / 2) * 255
+        )
+        return `<stop offset="${round(
+          t
+        )}" stop-color="rgb(${level},${level},${level})"/>`
+      }).join('')
+      const lines =
+        `<linearGradient id="s" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="0" y1="${round(
+          -filter.period / 2
+        )}" x2="0" y2="${round(filter.period / 2)}">${stops}</linearGradient>` +
+        regionRect(region, 'url(#s)')
+      return (
+        regionImage(lines, region, n('lines')) +
+        buildXMLString('feComposite', {
+          in: input,
+          in2: n('lines'),
+          operator: 'arithmetic',
+          k1: 1,
+          result,
+        })
+      )
+    }
+
+    case 'glow': {
+      // The element blurred, or its shape blurred in the color, added onto
+      // it: light spreading from bright parts, like phosphor or neon. Dark
+      // parts add no light.
+      if (!filter.radius || !filter.amount)
+        return buildXMLString('feOffset', { in: input, result })
+      const blur = buildXMLString('feGaussianBlur', {
+        in: input,
+        stdDeviation: filter.radius,
+        result: n('blur'),
+      })
+      // The light is the blur weighted by its brightness, so dark parts
+      // neither glow nor cast dark halos.
+      const light =
+        buildXMLString('feColorMatrix', {
+          in: n('blur'),
+          type: 'matrix',
+          values: `1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 ${LUMINANCE.join(' ')} 0 0`,
+          result: n('bright'),
+        }) +
+        buildXMLString('feComposite', {
+          in: n('bright'),
+          in2: n('blur'),
+          operator: 'in',
+          result: n('light'),
+        })
+      const tint = filter.color
+        ? buildXMLString('feFlood', {
+            'flood-color': filter.color,
+            result: n('color'),
+          }) +
+          buildXMLString('feComposite', {
+            in: n('color'),
+            in2: n('light'),
+            operator: 'in',
+            result: n('tinted'),
+          })
+        : ''
+      return (
+        blur +
+        light +
+        tint +
+        buildXMLString('feComposite', {
+          in: input,
+          in2: filter.color ? n('tinted') : n('light'),
+          operator: 'arithmetic',
+          k2: 1,
+          k3: filter.amount,
+          result,
+        })
+      )
     }
 
     case 'dither': {
@@ -1089,6 +1183,86 @@ function regionImage(content: string, region: FilterArea, result: string) {
   })
 }
 
+/**
+ * Refraction at the rim of `box`: `feDisplacementMap` by a map that's neutral
+ * in the middle and rises towards each side within `edge`, in red across and
+ * green down. Each channel is a gradient over the box drawn by `feImage`, so
+ * it scales smoothly in browsers; the two are added. The profile is steepest
+ * at the rim and flat where it meets the middle, so the bend has no seam.
+ */
+function lens(
+  depth: number,
+  edge: number | undefined,
+  input: string,
+  n: (suffix: string) => string,
+  result: string,
+  region: FilterArea,
+  box: FilterArea
+) {
+  const band = Math.min(
+    edge ?? Math.min(box.width, box.height) / 4,
+    box.width / 2,
+    box.height / 2
+  )
+  if (!depth || !(band > 0)) {
+    return buildXMLString('feOffset', { in: input, result })
+  }
+  const STEPS = 8
+  const channel = (axis: 'x' | 'y') => {
+    const size = axis === 'x' ? box.width : box.height
+    const color = (level: number) => {
+      const value = Math.round(255 * level)
+      return axis === 'x' ? `rgb(${value},0,0)` : `rgb(0,${value},0)`
+    }
+    // Sampling `depth` inwards at the rim, nothing at the band's inner edge.
+    const near: string[] = []
+    const far: string[] = []
+    for (let i = 0; i <= STEPS; i++) {
+      const t = i / STEPS
+      const bend = 0.5 * (1 - t) ** 2
+      const at = (t * band) / size
+      near.push(
+        `<stop offset="${round(at, 5)}" stop-color="${color(0.5 + bend)}"/>`
+      )
+      far.unshift(
+        `<stop offset="${round(1 - at, 5)}" stop-color="${color(0.5 - bend)}"/>`
+      )
+    }
+    const id = n(`lens-${axis}`)
+    const { x, y, width, height } = boxAttributes(box)
+    const [x2, y2] = axis === 'x' ? [x + width, y] : [x, y + height]
+    return regionImage(
+      regionRect(region, color(0.5)) +
+        `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x}" y1="${y}" x2="${x2}" y2="${y2}">${near.join(
+          ''
+        )}${far.join('')}</linearGradient>` +
+        `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="url(#${id})"/>`,
+      region,
+      n(`lens-${axis}`)
+    )
+  }
+  return (
+    channel('x') +
+    channel('y') +
+    buildXMLString('feComposite', {
+      in: n('lens-x'),
+      in2: n('lens-y'),
+      operator: 'arithmetic',
+      k2: 1,
+      k3: 1,
+      result: n('lens-map'),
+    }) +
+    buildXMLString('feDisplacementMap', {
+      in: input,
+      in2: n('lens-map'),
+      scale: round(depth * 2),
+      xChannelSelector: 'R',
+      yChannelSelector: 'G',
+      result,
+    })
+  )
+}
+
 /** A pattern of `content` repeated from the image's top left, over the region. */
 function pattern(
   id: string,
@@ -1327,6 +1501,207 @@ function bayerField(
 }
 
 /**
+ * Palette distances are measured between colors as luma and two color
+ * differences, Y, B − Y and R − Y, with the differences weighted less, so
+ * grays snap to grays before they snap to pale colors. The transform is
+ * linear, so which of two colors is nearer is still a side of a plane.
+ */
+const PALETTE_TRANSFORM = (() => {
+  const y = [0.299, 0.587, 0.114]
+  const c = Math.sqrt(0.7)
+  return [
+    y,
+    [-y[0] * c, -y[1] * c, (1 - y[2]) * c],
+    [(1 - y[0]) * c, -y[1] * c, -y[2] * c],
+  ]
+})()
+const toPaletteSpace = (color: number[]) =>
+  PALETTE_TRANSFORM.map((row) =>
+    row.reduce((sum, v, k) => sum + v * color[k], 0)
+  )
+
+/**
+ * The element's colors, each snapped to the nearest color of the palette,
+ * by distances in `PALETTE_TRANSFORM`'s space.
+ *
+ * Which of two colors is nearer is a linear function of the color: the side
+ * of the plane halfway between them. So each palette color is a mask, the
+ * intersection of the sides facing it of the planes between it and its
+ * neighbors, each a steep `feColorMatrix` into alpha, multiplied by `in`
+ * composites. Neighbors are found by sampling colors, so only planes that
+ * bound a color's region are drawn. The colors are added up in their masks,
+ * so the antialiased edges between them blend exactly, and the element's
+ * alpha is kept. With `dither`, a Bayer matrix offsets the colors before
+ * they're snapped, by about the distance between palette colors.
+ */
+function palette(
+  colors: [number, number, number][],
+  dither: number,
+  input: string,
+  n: (suffix: string) => string,
+  result: string,
+  region: FilterArea
+) {
+  const unit = colors.map((c) => c.map((v) => v / 255))
+  const space = unit.map(toPaletteSpace)
+  const distance = (a: number[], b: number[]) =>
+    a.reduce((sum, v, k) => sum + (v - b[k]) ** 2, 0)
+  // Neighbors: pairs that are the nearest and second nearest of some color.
+  const neighbors = unit.map(() => new Set<number>())
+  const steps = 16
+  for (let r = 0; r <= steps; r++)
+    for (let g = 0; g <= steps; g++)
+      for (let b = 0; b <= steps; b++) {
+        const p = toPaletteSpace([r / steps, g / steps, b / steps])
+        let first = -1
+        let second = -1
+        space.forEach((c, i) => {
+          const d = distance(p, c)
+          if (first === -1 || d < distance(p, space[first])) {
+            second = first
+            first = i
+          } else if (second === -1 || d < distance(p, space[second])) {
+            second = i
+          }
+        })
+        neighbors[first].add(second)
+        neighbors[second].add(first)
+      }
+
+  let primitives =
+    // The colors without their alpha, opaque.
+    buildXMLString('feColorMatrix', {
+      in: input,
+      type: 'matrix',
+      values: '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1',
+      result: n('opaque'),
+    })
+  let source = n('opaque')
+  if (dither) {
+    // Offsets of ±spread / 2 by the Bayer matrix, stored around 0.5.
+    let nearest = 0
+    unit.forEach((c, i) => {
+      let d = Infinity
+      unit.forEach((o, j) => {
+        if (i !== j) d = Math.min(d, Math.hypot(...c.map((v, k) => v - o[k])))
+      })
+      nearest += d / unit.length
+    })
+    const spread = round(Math.min(1, nearest / Math.sqrt(3)), 4)
+    const cell =
+      dither < 3 ? Math.max(1, Math.round(dither)) : oddPixels(dither)
+    const base = round(0.5 + spread / 2, 4)
+    // The field is gray, so every channel reads its red.
+    const row = `${-spread} 0 0 0 ${base}`
+    primitives +=
+      bayerField(cell, n, n('field'), region) +
+      buildXMLString('feColorMatrix', {
+        in: n('field'),
+        type: 'matrix',
+        // From the inverted thresholds f, the offset spread · (0.5 − f),
+        // plus 0.5, in every channel.
+        values: `${row} ${row} ${row} 0 0 0 0 1`,
+        result: n('offset'),
+      }) +
+      buildXMLString('feComposite', {
+        in: n('opaque'),
+        in2: n('offset'),
+        operator: 'arithmetic',
+        k2: 1,
+        k3: 1,
+        k4: -0.5,
+        result: n('dithered'),
+      })
+    source = n('dithered')
+  }
+
+  // The side of the plane between colors i and j that's nearer to i, in
+  // alpha: steep, so it's all or nothing but within a 255th of the plane.
+  const side = (i: number, j: number) => {
+    const a = space[i]
+    const b = space[j]
+    // With q = Mp, d(q, b) − d(q, a) = 2q · (a − b) + |b|² − |a|², positive
+    // nearer to a, which is 2 Mᵀ(a − b) · p + |b|² − |a|².
+    const coefficients = [0, 1, 2].map((k) =>
+      PALETTE_TRANSFORM.reduce(
+        (sum, row, m) => sum + 2 * row[k] * (a[m] - b[m]),
+        0
+      )
+    )
+    const constant = b.reduce((sum, v, m) => sum + v * v - a[m] * a[m], 0)
+    const scale = 255 / Math.max(1e-6, Math.hypot(...coefficients))
+    const id = n(`side${i}-${j}`)
+    primitives += buildXMLString('feColorMatrix', {
+      in: source,
+      type: 'matrix',
+      values: `0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${coefficients
+        .map((c) => round(c * scale, 4))
+        .join(' ')} 0 ${round(constant * scale + 0.5, 4)}`,
+      result: id,
+    })
+    return id
+  }
+
+  let sum = ''
+  unit.forEach((_, i) => {
+    let mask = ''
+    for (const j of neighbors[i]) {
+      const s = side(i, j)
+      if (!mask) {
+        mask = s
+        continue
+      }
+      const next = n(`mask${i}-${j}`)
+      primitives += buildXMLString('feComposite', {
+        in: s,
+        in2: mask,
+        operator: 'in',
+        result: next,
+      })
+      mask = next
+    }
+    const [r, g, b] = colors[i]
+    const layer = n(`layer${i}`)
+    primitives +=
+      buildXMLString('feFlood', {
+        'flood-color': `rgb(${r},${g},${b})`,
+        result: n(`color${i}`),
+      }) +
+      (mask
+        ? buildXMLString('feComposite', {
+            in: n(`color${i}`),
+            in2: mask,
+            operator: 'in',
+            result: layer,
+          })
+        : buildXMLString('feOffset', { in: n(`color${i}`), result: layer }))
+    if (!sum) {
+      sum = layer
+    } else {
+      const next = n(`sum${i}`)
+      primitives += buildXMLString('feComposite', {
+        in: sum,
+        in2: layer,
+        operator: 'arithmetic',
+        k2: 1,
+        k3: 1,
+        result: next,
+      })
+      sum = next
+    }
+  })
+  return (
+    primitives +
+    buildXMLString('feComposite', {
+      in: sum,
+      in2: input,
+      operator: 'in',
+      result,
+    })
+  )
+}
+
+/**
  * A halftone screen over the region: a square grid of dots (or parallel
  * lines) of the cell at the angle, from the image's top left, as a field
  * that's highest at the middle of each dot.
@@ -1454,12 +1829,16 @@ export function getExpansion(filters: BackdropFilter[]) {
       filter.type === 'misregister' ||
       filter.type === 'roughen' ||
       filter.type === 'glitch' ||
-      filter.type === 'progressive-blur'
+      filter.type === 'progressive-blur' ||
+      filter.type === 'glow' ||
+      filter.type === 'lens'
     ) {
       const reach =
-        filter.type === 'glitch'
+        filter.type === 'lens'
+          ? Math.max(0, -filter.depth)
+          : filter.type === 'glitch'
           ? filter.amount
-          : filter.type === 'progressive-blur'
+          : filter.type === 'progressive-blur' || filter.type === 'glow'
           ? filter.radius * 3
           : filter.type === 'motion-blur'
           ? filter.length / 2 + 2

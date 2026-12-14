@@ -68,7 +68,7 @@ export type SatoriFilter =
    */
   | { type: 'roughen'; amount: number; scale: number; seed: number }
   /** Square blocks of `size`, each the color of the element at its center. */
-  | { type: 'pixelate'; size: number }
+  | { type: 'pixelate'; size: number; height: number }
   /**
    * Ordered (Bayer) dithering: pixels of `cell` in `color` wherever the
    * element is darker than the matrix's threshold there; transparent between.
@@ -85,6 +85,20 @@ export type SatoriFilter =
   | { type: 'glitch'; amount: number; band: number; seed: number }
   /** A blur growing from none to `radius` along `angle`, like a gradient. */
   | { type: 'progressive-blur'; radius: number; angle: number }
+  /** Every color snapped to the nearest of a palette, optionally dithered
+   * by a Bayer matrix of cells of `dither`. */
+  | { type: 'palette'; colors: [number, number, number][]; dither: number }
+  /** Horizontal lines `period` apart, darkening by `strength` between them. */
+  | { type: 'scanlines'; period: number; strength: number }
+  /** A blur of the element added onto it, tinted by `color` if set. */
+  | { type: 'glow'; radius: number; amount: number; color?: string }
+  /**
+   * Refraction at the rim of the element's border box, like the edge of a
+   * glass pane: within `edge` of each side, pixels sample up to `depth`
+   * towards the inside (outside when negative). `edge` defaults to a quarter
+   * of the shorter side.
+   */
+  | { type: 'lens'; depth: number; edge?: number }
 
 /**
  * The Satori filter functions, without their `--satori-` prefix. Each is
@@ -108,7 +122,105 @@ export const SATORI_FILTER_FUNCTIONS = [
   'vignette',
   'glitch',
   'progressive-blur',
+  'palette',
+  'scanlines',
+  'glow',
+  'lens',
 ] as const
+
+/**
+ * The palettes of `--satori-palette()` by name, from the hardware's published
+ * colors: the VIC-II colors as measured by Philip "Pepto" Timmermann, the
+ * Game Boy's four greens as emulators show them, the CGA's palette 1 in high
+ * intensity, the 16 EGA colors, the ZX Spectrum's colors (normal and bright),
+ * the 8 teletext colors and the PICO-8's 16.
+ */
+export const NAMED_PALETTES: Record<string, string[]> = {
+  c64: [
+    '#000000',
+    '#ffffff',
+    '#68372b',
+    '#70a4b2',
+    '#6f3d86',
+    '#588d43',
+    '#352879',
+    '#b8c76f',
+    '#6f4f25',
+    '#433900',
+    '#9a6759',
+    '#444444',
+    '#6c6c6c',
+    '#9ad284',
+    '#6c5eb5',
+    '#959595',
+  ],
+  'game-boy': ['#0f380f', '#306230', '#8bac0f', '#9bbc0f'],
+  cga: ['#000000', '#55ffff', '#ff55ff', '#ffffff'],
+  ega: [
+    '#000000',
+    '#0000aa',
+    '#00aa00',
+    '#00aaaa',
+    '#aa0000',
+    '#aa00aa',
+    '#aa5500',
+    '#aaaaaa',
+    '#555555',
+    '#5555ff',
+    '#55ff55',
+    '#55ffff',
+    '#ff5555',
+    '#ff55ff',
+    '#ffff55',
+    '#ffffff',
+  ],
+  'zx-spectrum': [
+    '#000000',
+    '#0000d7',
+    '#d70000',
+    '#d700d7',
+    '#00d700',
+    '#00d7d7',
+    '#d7d700',
+    '#d7d7d7',
+    '#0000ff',
+    '#ff0000',
+    '#ff00ff',
+    '#00ff00',
+    '#00ffff',
+    '#ffff00',
+    '#ffffff',
+  ],
+  teletext: [
+    '#000000',
+    '#ff0000',
+    '#00ff00',
+    '#ffff00',
+    '#0000ff',
+    '#ff00ff',
+    '#00ffff',
+    '#ffffff',
+  ],
+  'pico-8': [
+    '#000000',
+    '#1d2b53',
+    '#7e2553',
+    '#008751',
+    '#ab5236',
+    '#5f574f',
+    '#c2c3c7',
+    '#fff1e8',
+    '#ff004d',
+    '#ffa300',
+    '#ffec27',
+    '#00e436',
+    '#29adff',
+    '#83769c',
+    '#ff77a8',
+    '#ffccaa',
+  ],
+  mono: ['#000000', '#ffffff'],
+}
 
 /** A reference to an SVG `<filter>` of the document, by its `id`. */
 export type URLFilter = { type: 'url'; id: string }
@@ -350,8 +462,96 @@ function parseSatoriFilter(
         scale: positive(length(parts[1], 3)),
         seed: Math.round(Number(parts[2] ?? 0)) || 0,
       }
-    case 'pixelate':
-      return { type: 'pixelate', size: positive(length(parts[0], 8)) }
+    case 'pixelate': {
+      if (parts.length > 2) {
+        throw new Error(`Invalid \`${fn}\` value in \`${property}\`.`)
+      }
+      const size = positive(length(parts[0], 8))
+      return {
+        type: 'pixelate',
+        size,
+        height: positive(length(parts[1], size)),
+      }
+    }
+    case 'palette': {
+      // Colors and palette names, separated by commas, then `dither` with an
+      // optional cell size.
+      const colors: [number, number, number][] = []
+      let dither = 0
+      const items = splitEffects(argument, ',')
+        .map((item) => item.trim())
+        .filter(Boolean)
+      for (const item of items) {
+        const words = splitEffects(item, /\s/).filter(Boolean)
+        const ditherAt = words.indexOf('dither')
+        const head = ditherAt === -1 ? words : words.slice(0, ditherAt)
+        if (ditherAt !== -1) {
+          if (words.length > ditherAt + 2 || item !== items[items.length - 1]) {
+            throw new Error(`Invalid \`${fn}\` value in \`${property}\`.`)
+          }
+          dither = positive(length(words[ditherAt + 1], 2))
+        }
+        for (const word of head) {
+          const named = NAMED_PALETTES[word.toLowerCase()]
+          const values = named || [
+            word === 'currentcolor' ? currentColor : word,
+          ]
+          for (const value of values) {
+            const parsed = cssColorParse(value)
+            if (!parsed || (!named && head.length > 1)) {
+              throw new Error(
+                `Invalid color \`${word}\` in \`${fn}\` for \`${property}\`.`
+              )
+            }
+            const [r, g, b] = parsed.values
+            colors.push([r, g, b])
+          }
+        }
+      }
+      if (colors.length < 2) {
+        throw new Error(
+          `\`${fn}\` needs a palette name or at least two colors in \`${property}\`.`
+        )
+      }
+      return { type: 'palette', colors, dither }
+    }
+    case 'scanlines':
+      if (parts.length > 2) {
+        throw new Error(`Invalid \`${fn}\` value in \`${property}\`.`)
+      }
+      return {
+        type: 'scanlines',
+        period: positive(length(parts[0], 3)),
+        strength: Math.min(resolveAmount(parts[1] ?? '0.4', fn, property), 1),
+      }
+    case 'glow': {
+      const rest: string[] = []
+      let color: string | undefined
+      for (const part of parts) {
+        if (cssColorParse(part === 'currentcolor' ? currentColor : part)) {
+          color = part === 'currentcolor' ? currentColor : part
+        } else rest.push(part)
+      }
+      if (rest.length > 2) {
+        throw new Error(`Invalid \`${fn}\` value in \`${property}\`.`)
+      }
+      return {
+        type: 'glow',
+        radius: Math.max(0, length(rest[0], 8)),
+        amount: resolveAmount(rest[1] ?? '0.6', fn, property),
+        color,
+      }
+    }
+    case 'lens':
+      if (parts.length > 2) {
+        throw new Error(`Invalid \`${fn}\` value in \`${property}\`.`)
+      }
+      return {
+        type: 'lens',
+        depth: length(parts[0], 16),
+        edge:
+          parts[1] === undefined ? undefined : positive(length(parts[1], 1)),
+      }
     case 'dither':
     case 'vignette': {
       const rest: string[] = []

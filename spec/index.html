@@ -86,6 +86,10 @@
       <li><a href="#vignette"><code>--satori-vignette()</code></a></li>
       <li><a href="#glitch"><code>--satori-glitch()</code></a></li>
       <li><a href="#progressive-blur"><code>--satori-progressive-blur()</code></a></li>
+      <li><a href="#palette"><code>--satori-palette()</code></a></li>
+      <li><a href="#scanlines"><code>--satori-scanlines()</code></a></li>
+      <li><a href="#glow"><code>--satori-glow()</code></a></li>
+      <li><a href="#lens"><code>--satori-lens()</code></a></li>
     </ol>
   </li>
   <li><a href="#long-shadow">Long shadows</a></li>
@@ -265,12 +269,13 @@ filter: --satori-halftone(6px 15deg line #1b2a6b);</code></pre>
 
 <h3 id="pixelate">2.12. <code><dfn data-function="pixelate">--satori-pixelate()</dfn></code> <span class="status implemented">implemented</span></h3>
 <table class="def">
-  <tr><th>Syntax</th><td><code>--satori-pixelate( &lt;length&gt;? )</code></td></tr>
-  <tr><th>Defaults</th><td><code>8px</code></td></tr>
+  <tr><th>Syntax</th><td><code>--satori-pixelate( [ &lt;length&gt; &lt;length&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>8px</code>, and the height is the width</td></tr>
 </table>
-<p>Square blocks of the size, each filled with the color at its middle, like a low-resolution bitmap. The size is rounded to a whole, odd number of pixels, so each block has a middle pixel. Blocks are aligned to the image's top left corner, not the element's, so elements pixelated alike share a grid. A block whose middle falls on a translucent pixel, such as an antialiased edge, is evenly translucent.</p>
+<p>Blocks of the width and height, each filled with the color at its middle, like a low-resolution bitmap. Blocks are square unless a height is given: wide pixels, such as <code>8px 4px</code>, are those of old machines' color modes. Each size is rounded to a whole, odd number of pixels, so each block has a middle pixel. Blocks are aligned to the image's top left corner, not the element's, so elements pixelated alike share a grid. A block whose middle falls on a translucent pixel, such as an antialiased edge, is evenly translucent.</p>
 <div class="examples">
   <figure><img data-filter="--satori-pixelate(9px)" src="images/pixelate.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-pixelate(9px)</code></figcaption></figure>
+  <figure><img data-filter="--satori-pixelate(10px 5px)" src="images/pixelate-wide.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-pixelate(10px 5px)</code></figcaption></figure>
 </div>
 
 <h3 id="dither">2.13. <code><dfn data-function="dither">--satori-dither()</dfn></code> <span class="status implemented">implemented</span></h3>
@@ -326,6 +331,65 @@ filter: --satori-halftone(6px 15deg line #1b2a6b);</code></pre>
 <p>A blur that grows from none to the radius across the element, in the direction of the angle, which is a <code>linear-gradient()</code> angle: <code>180deg</code> blurs more towards the bottom, <code>90deg</code> towards the right. Four blurs of growing radius are mixed along a gradient, so the blur grows smoothly. Like <code>blur()</code>, it reaches three times the radius beyond the element.</p>
 <div class="examples">
   <figure><img data-filter="--satori-progressive-blur(10px 90deg)" src="images/progressive-blur.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-progressive-blur(10px 90deg)</code></figcaption></figure>
+</div>
+
+<h3 id="palette">2.18. <code><dfn data-function="palette">--satori-palette()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-palette( [ &lt;palette-name&gt; | &lt;color&gt; ]# [ dither &lt;length&gt;? ]? )</code><br><code>&lt;palette-name&gt; = c64 | game-boy | cga | ega | zx-spectrum | teletext | pico-8 | mono</code></td></tr>
+  <tr><th>Defaults</th><td>no dithering; <code>2px</code> cells with <code>dither</code></td></tr>
+</table>
+<p>Snaps every color of the element to the nearest color of a fixed palette, like a machine that can only show those colors. The palette is a list of colors, the names of built-in palettes, or both, at least two colors in all. Nearness is measured as lightness and two color differences, with lightness counting more, so grays snap to grays rather than to pale colors. The element's alpha is kept.</p>
+<p>With <code>dither</code>, an 8×8 Bayer matrix of cells of the length offsets the colors before they're snapped, by about the distance between the palette's colors, so areas between two palette colors become a pattern of both, as on old screens. Cells are rounded like <code>--satori-dither()</code>'s, and aligned to the image's top left corner.</p>
+<p>The built-in palettes are the hardware's published colors:</p>
+<ul>
+  <li><code>c64</code>: the 16 colors of the Commodore 64's VIC-II, as measured by Philip "Pepto" Timmermann.</li>
+  <li><code>game-boy</code>: the original Game Boy's four greens, as emulators show them.</li>
+  <li><code>cga</code>: the CGA's palette 1 in high intensity, black, cyan, magenta and white.</li>
+  <li><code>ega</code>: the 16 EGA colors.</li>
+  <li><code>zx-spectrum</code>: the ZX Spectrum's 15 colors, normal and bright.</li>
+  <li><code>teletext</code>: the 8 teletext colors.</li>
+  <li><code>pico-8</code>: the PICO-8's 16 colors.</li>
+  <li><code>mono</code>: black and white, as on a one-bit screen.</li>
+</ul>
+<div class="examples">
+  <figure><img data-filter="--satori-palette(c64)" src="images/palette.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-palette(c64)</code></figcaption></figure>
+  <figure><img data-filter="--satori-palette(game-boy dither 2px)" data-paper src="images/palette-dither.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-palette(game-boy dither 2px)</code> on the paper too</figcaption></figure>
+  <figure><img data-filter="--satori-pixelate(6px 3px) --satori-palette(pico-8)" data-paper src="images/palette-pixels.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-pixelate(6px 3px) --satori-palette(pico-8)</code> on the paper too</figcaption></figure>
+  <figure><img data-filter="--satori-palette(#1b2a6b, #e5322b, #f4f1ea dither 1px)" data-paper src="images/palette-custom.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-palette(#1b2a6b, #e5322b, #f4f1ea dither 1px)</code> on the paper too</figcaption></figure>
+</div>
+
+<h3 id="scanlines">2.19. <code><dfn data-function="scanlines">--satori-scanlines()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-scanlines( [ &lt;length&gt; &lt;number&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>3px 0.4</code></td></tr>
+</table>
+<p>Horizontal lines the length apart, like the lines a CRT's beam draws: each line is brightest in the middle and the element is darkened between lines by the number, from 0 to 1, along a smooth cosine. The lines are aligned to the image's top. With <code>--satori-glow()</code> before it and a dark element, it makes a phosphor screen.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-scanlines(4px 0.5)" data-paper src="images/scanlines.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-scanlines(4px 0.5)</code> on the paper too</figcaption></figure>
+  <figure><img data-subject="screen" data-css="filter: --satori-glow(5px 0.9 #ffb000) --satori-scanlines(3px 0.45)" src="images/phosphor.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-glow(5px 0.9 #ffb000) --satori-scanlines(3px 0.45)</code> on amber text</figcaption></figure>
+</div>
+
+<h3 id="glow">2.20. <code><dfn data-function="glow">--satori-glow()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-glow( [ &lt;length&gt; &lt;number&gt;? ]? &lt;color&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>8px 0.6</code>, in the element's own colors</td></tr>
+</table>
+<p>Light spreading from the bright parts of the element, like phosphor, neon or an overexposed lens: the element blurred by the radius, weighted by its brightness, then added onto it by the number. Dark parts add no light, so they don't cast dark halos. With a color, the light is that color, weighted by the same brightness. Like <code>blur()</code>, it reaches three times the radius beyond the element.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-glow(6px 0.8)" src="images/glow.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-glow(6px 0.8)</code></figcaption></figure>
+  <figure><img data-subject="screen" data-css="color: #39ff88; filter: --satori-glow(8px 1.2 #39ff88)" src="images/glow-color.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-glow(8px 1.2 #39ff88)</code></figcaption></figure>
+</div>
+
+<h3 id="lens">2.21. <code><dfn data-function="lens">--satori-lens()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-lens( [ &lt;length&gt; &lt;length&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>16px</code>, and a band a quarter of the border box's shorter side</td></tr>
+</table>
+<p>Refraction at the rim of the element's border box, like the edge of a glass pane or a capsule: within the band (the second length) of each side, every pixel samples the image moved towards the inside, by up to the first length at the very edge and by nothing at the band's inner edge, steepest at the rim and flat where it meets the middle, so the bend has no seam. A negative length samples towards the outside. The band is at most half the box's width and height, so a band of half the height bends a capsule across its whole height, like a cylinder. In <code>backdrop-filter</code>, it bends what's behind the element; put <code>blur()</code> after it to soften the moved pixels. In <code>filter</code>, it bends the element itself. A negative length reaches that far beyond the element.</p>
+<div class="examples">
+  <figure><img data-subject="glass" data-css="background: rgba(255,255,255,0.04); backdrop-filter: --satori-lens(14px 38px) blur(0.5px) saturate(1.4)" src="images/lens.jpg" alt="" width="360" height="200"><figcaption><code>backdrop-filter: --satori-lens(14px 38px) blur(0.5px) saturate(1.4)</code> on a capsule</figcaption></figure>
+  <figure><img data-subject="fluted" data-css="background: rgba(255,255,255,0.08); backdrop-filter: --satori-lens(12px 15px) blur(1.5px)" src="images/lens-fluted.jpg" alt="" width="360" height="200"><figcaption><code>backdrop-filter: --satori-lens(12px 15px) blur(1.5px)</code> on strips 30px wide, like fluted glass</figcaption></figure>
+  <figure><img data-filter="--satori-lens(24px 100px)" src="images/lens-filter.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-lens(24px 100px)</code></figcaption></figure>
 </div>
 
 <h2 id="long-shadow">3. Long shadows</h2>
@@ -459,6 +523,10 @@ filter: --satori-halftone(6px 15deg line #1b2a6b);</code></pre>
   <li><code>--satori-ascii()</code>: the pixelated darkness split into one band per character by discrete <code>feComponentTransfer</code> tables, each band filling with its character's glyph, a <code>pattern</code> drawn by <code>feImage</code>, then merged.</li>
   <li><code>--satori-vignette()</code>: a radial gradient over the element's border box by <code>feImage</code>, multiplied by <code>feBlend</code>.</li>
   <li><code>--satori-glitch()</code>: <code>feTurbulence</code> varying only vertically, stepped by a discrete <code>feComponentTransfer</code>, driving a horizontal <code>feDisplacementMap</code>.</li>
+  <li><code>--satori-palette()</code>: per palette color, the planes halfway to its neighbors, each a steep <code>feColorMatrix</code> into alpha, multiplied by <code>feComposite</code> <code>in</code>; the colors are flooded into their regions and added. With dithering, the thresholds of <code>--satori-dither()</code> offset the colors first.</li>
+  <li><code>--satori-scanlines()</code>: a repeating <code>linearGradient</code> by <code>feImage</code>, multiplied by an arithmetic <code>feComposite</code>.</li>
+  <li><code>--satori-glow()</code>: <code>feGaussianBlur</code>, its brightness into alpha by <code>feColorMatrix</code>, optionally <code>feFlood</code>, added by an arithmetic <code>feComposite</code>.</li>
+  <li><code>--satori-lens()</code>: a gradient over the border box for each axis, in red across and green down, drawn by <code>feImage</code> and added by an arithmetic <code>feComposite</code>, driving <code>feDisplacementMap</code>.</li>
   <li><code>--satori-progressive-blur()</code>: four <code>feGaussianBlur</code> radii, each mixed in through a linear gradient mask by <code>feImage</code> and <code>feComposite</code>.</li>
 </ul>
 <p class="note">Browsers run filters at device pixels, which differ from the image's pixels on high-density screens and when zoomed, but draw <code>feImage</code> at CSS pixels and scale it up smoothly. So nothing is sampled on a grid of pixels or repeated from small tiles by <code>feTile</code>, whose sizes get rounded: images are drawn over the whole filter region in the image's coordinates, and the maps of pixelation and dithering are made only of what survives smooth scaling. The pixelation map is a triangle wave, which has no jumps, and stripes marking every other block, which are made hard again by a discrete <code>feComponentTransfer</code>, since halfway between two stripes is still exactly their edge. It's moved twice, as near the edges of blocks smooth scaling can move pixels a quarter of a pixel off the middle. The dithering thresholds are computed from stripes made hard the same way.</p>

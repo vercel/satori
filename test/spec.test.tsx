@@ -307,6 +307,92 @@ const SUBJECTS: Record<string, (style: Record<string, string>) => JSX.Element> =
       </div>
     ),
     // A big numeral with a line of text set around its outline.
+    // A clear capsule over the example subject, for backdrop filters.
+    glass: (style) => (
+      <div style={{ display: 'flex', width: 360, height: 200 }}>
+        {subject('')}
+        <div
+          style={{
+            position: 'absolute',
+            left: 70,
+            top: 62,
+            width: 250,
+            height: 76,
+            borderRadius: 38,
+            border: '1px solid rgba(255,255,255,0.8)',
+            boxShadow:
+              'inset 1px 2px 3px rgba(255,255,255,0.8), 0 6px 14px rgba(0,0,0,0.15)',
+            ...style,
+          }}
+        />
+      </div>
+    ),
+    // Narrow vertical strips over the example subject, like fluted glass.
+    fluted: (style) => (
+      <div style={{ display: 'flex', width: 360, height: 200 }}>
+        {subject('')}
+        <div
+          style={{
+            position: 'absolute',
+            left: 150,
+            top: 0,
+            width: 210,
+            height: 200,
+            display: 'flex',
+          }}
+        >
+          {Array.from({ length: 7 }, (_, i) => (
+            <div
+              key={i}
+              style={{
+                width: 30,
+                height: 200,
+                borderLeft: '1px solid rgba(255,255,255,0.5)',
+                ...style,
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    ),
+    // Light type on a dark screen, for glows and scanlines.
+    screen: (style) => (
+      <div
+        style={{
+          display: 'flex',
+          width: 360,
+          height: 200,
+          background: '#f4f1ea',
+          padding: 14,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
+            width: 332,
+            height: 172,
+            padding: '0 26px',
+            borderRadius: 18,
+            background: '#11130f',
+            color: '#ffb000',
+            gap: 6,
+            ...style,
+          }}
+        >
+          <div style={{ fontSize: 44, fontWeight: 700, lineHeight: 1 }}>
+            SATORI
+          </div>
+          <div style={{ fontSize: 15, letterSpacing: 1 }}>
+            {'> RENDER CARD.TSX'}
+          </div>
+          <div style={{ fontSize: 15, letterSpacing: 1 }}>
+            {'OK 1200 x 630'}
+          </div>
+        </div>
+      </div>
+    ),
     numeral: (style) => (
       <div
         style={{

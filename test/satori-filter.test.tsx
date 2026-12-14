@@ -81,6 +81,14 @@ describe('Satori filter functions', () => {
     ['a vignette', '--satori-vignette(0.8)'],
     ['a glitch', '--satori-glitch(10px 5px 2)'],
     ['a progressive blur', '--satori-progressive-blur(8px)'],
+    ['wide pixels', '--satori-pixelate(8px 4px)'],
+    ['a named palette', '--satori-palette(c64)'],
+    ['a dithered palette', '--satori-palette(game-boy dither 2px)'],
+    ['a palette of colors', '--satori-palette(#1b2a6b, #e5322b, #fff)'],
+    ['scanlines', '--satori-scanlines(3px 0.5)'],
+    ['a glow', '--satori-glow(5px 0.8)'],
+    ['a colored glow', '--satori-glow(4px 1 #ffb000)'],
+    ['a lens', '--satori-lens(10px 30px)'],
   ]
 
   for (const [name, filter] of cases) {
@@ -120,5 +128,18 @@ describe('Satori filter functions', () => {
         fonts,
       })
     ).rejects.toThrow('ramp')
+    for (const [filter, message] of [
+      ['--satori-palette(#000)', 'at least two colors'],
+      ['--satori-palette(sepia)', 'Invalid color'],
+      ['--satori-palette(c64 dither 2px, #fff)', 'Invalid'],
+      ['--satori-pixelate(4px 4px 4px)', 'Invalid'],
+      ['--satori-scanlines(3px 0.5 2)', 'Invalid'],
+      ['--satori-lens(8px 20px 2)', 'Invalid'],
+      ['--satori-lens(8px 0)', 'Invalid'],
+    ]) {
+      await expect(
+        satori(subject(filter), { width: 200, height: 120, fonts })
+      ).rejects.toThrow(message)
+    }
   })
 })
