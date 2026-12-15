@@ -143,7 +143,7 @@
   <tr><th>Parameters</th><td>The <em>amount</em> of grain, from 0 to 1 (larger values are clamped to 1); the <em>size</em> of a grain, greater than 0; a <em>seed</em> for the noise pattern.</td></tr>
   <tr><th>Defaults</th><td><code>--satori-noise(0.2 1px 0)</code></td></tr>
 </table>
-<p>Adds monochrome film or print grain: fractal noise of the given size is overlaid on the element where it's painted, and mixed in by the amount. The same seed gives the same grain, so images are deterministic. Transparent areas stay transparent.</p>
+<p>Adds monochrome film or print grain: even, crisp grain of the given size is overlaid on the element where it's painted, and mixed in by the amount. The grain has no larger blotches, and its strength is the same at any size and resolution. The same seed gives the same grain, so images are deterministic. Transparent areas stay transparent.</p>
 <pre><code>filter: --satori-noise(0.35 1.5px 7);</code></pre>
 <div class="examples">
   <figure><img data-filter="--satori-noise(0.35 1.5px 7)" src="images/noise.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-noise(0.35 1.5px 7)</code></figcaption></figure>
@@ -215,8 +215,8 @@ filter: --satori-halftone(6px 15deg line #1b2a6b);</code></pre>
   <tr><th>Syntax</th><td><code>--satori-erode( &lt;length&gt;? )</code>, <code>--satori-dilate( &lt;length&gt;? )</code></td></tr>
   <tr><th>Defaults</th><td><code>1px</code></td></tr>
 </table>
-<p>Thin (erode) or thicken (dilate) everything the element paints by the radius, e.g. to make type heavier or lighter, or to build outlines with other filters.</p>
-<p class="note">Each channel, alpha and colors alike, takes the minimum (erode) or maximum (dilate) around each point. On a transparent element that thins or thickens the shapes, as in the examples. On an opaque element only the colors change, and dark areas spread with <code>--satori-erode()</code>.</p>
+<p>Thin (erode) or thicken (dilate) everything the element paints by the radius, e.g. to make type heavier or lighter, or to build outlines with other filters. The brush is round, so corners and the joins of type round off evenly, and round shapes stay round.</p>
+<p class="note">Each channel, alpha and colors alike, takes the minimum (erode) or maximum (dilate) within the radius of each point. On a transparent element that thins or thickens the shapes, as in the examples. On an opaque element only the colors change, and dark areas spread with <code>--satori-erode()</code>.</p>
 <div class="examples">
   <figure><img data-filter="--satori-erode(1.5px)" src="images/erode.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-erode(1.5px)</code></figcaption></figure>
   <figure><img data-filter="--satori-dilate(2px)" src="images/dilate.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-dilate(2px)</code></figcaption></figure>
@@ -508,12 +508,12 @@ filter: --satori-halftone(6px 15deg line #1b2a6b);</code></pre>
 <h2 id="rendering">6. Rendering notes</h2>
 <p>Each filter function compiles to SVG filter primitives, within the filter region Satori already computes for <code>filter</code>. Functions that draw outside the element, such as blurs, the chromatic spread and dilation, grow that region by how far they reach.</p>
 <ul>
-  <li><code>--satori-noise()</code>: <code>feTurbulence</code> (fractal noise), <code>feBlend</code> in overlay mode, <code>feComposite</code>.</li>
+  <li><code>--satori-noise()</code>: two layers of <code>feTurbulence</code> (fractal noise) at frequencies a golden ratio apart, so neither's lattice shows, averaged by an arithmetic <code>feComposite</code>. Its <code>feGaussianBlur</code> is subtracted, since noise this fine has detail past what pixels hold, which folds back as blotches; the blur is at least 2px, below which renderers blur differently. Then <code>feBlend</code> in overlay mode and <code>feComposite</code>.</li>
   <li><code>--satori-motion-blur()</code>: copies of the element offset along the line and averaged in pairs, then a small <code>feGaussianBlur</code> across the steps. This keeps the length in user units at any resolution, which a convolution kernel wouldn't.</li>
   <li><code>--satori-gradient-map()</code>: lightness by <code>feColorMatrix</code>, then <code>feComponentTransfer</code> tables.</li>
   <li><code>--satori-halftone()</code>: the screen as a field that's highest at the middle of each dot, the average of two cosines across the grid's two directions (one for lines), each a repeating <code>linearGradient</code> drawn over the filter region by <code>feImage</code>, in the image's coordinates. The element's darkness is remapped by a <code>feComponentTransfer</code> table, computed from the field's distribution, so that the share of ink equals it, then added to the field by an arithmetic <code>feComposite</code> with a slope that leaves about a pixel of soft edge. The field starts just above zero so that black inks everything and white nothing.</li>
   <li><code>--satori-chromatic-aberration()</code>: per-channel <code>feColorMatrix</code> and <code>feOffset</code>, added by <code>feComposite</code>.</li>
-  <li><code>--satori-erode()</code> and <code>--satori-dilate()</code>: <code>feMorphology</code>.</li>
+  <li><code>--satori-erode()</code> and <code>--satori-dilate()</code>: the round brush as the union of rectangles with corners on its edge, about a pixel apart, each applied by <code>feMorphology</code>, whose brush is a rectangle. Their results are joined by <code>feBlend</code> in lighten (dilate) or darken (erode) mode, and for erosion also intersected by <code>feComposite</code> <code>in</code>, since those modes join alphas like <code>over</code>.</li>
   <li><code>--satori-posterize()</code>: discrete <code>feComponentTransfer</code>.</li>
   <li><code>--satori-threshold()</code>: a steep <code>feColorMatrix</code>.</li>
   <li><code>--satori-misregister()</code>: <code>feFlood</code> and <code>feComposite</code> for the plate, <code>feOffset</code>, and <code>feBlend</code> in multiply mode.</li>

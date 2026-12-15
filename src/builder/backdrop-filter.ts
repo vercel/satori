@@ -454,21 +454,68 @@ function buildSatoriPrimitives(
   const { region, box } = placement
 
   switch (filter.type) {
-    case 'noise':
-      // Monochrome fractal noise, its contrast raised around the middle grey,
-      // overlaid on the element where it's painted, then mixed in by amount.
-      return (
+    case 'noise': {
+      // Monochrome grain of about `size`, overlaid on the element where it's
+      // painted, then mixed in by amount. It averages two layers of fractal
+      // noise a golden ratio apart in frequency, so neither's lattice shows
+      // as worm-like runs, then subtracts its blur: noise this fine has
+      // detail past what pixels hold, which folds back as blotches a few
+      // grains wide. The blur is at least 2px, below which renderers blur
+      // differently or not at all. Every step is opaque grey (the inverted
+      // blur is made opaque again, undoing what it blurs in at the region's
+      // edges), so the difference is a sum with positive weights whose alpha
+      // stays 1, scaled to a spread of about a quarter. Frequencies aren't
+      // simple fractions of a pixel, which would put every pixel on the
+      // lattice, where noise is zero.
+      const gray = (gain: number, offset: number) =>
+        [0, 1, 2]
+          .map(() => `${gain} 0 0 0 ${offset}`)
+          .concat('0 0 0 0 1')
+          .join(' ')
+      const gain = 3.25
+      const layer = (scale: number, seed: number, name: string) =>
         buildXMLString('feTurbulence', {
           type: 'fractalNoise',
-          baseFrequency: round(0.65 / filter.size, 4),
-          numOctaves: 3,
-          seed: filter.seed,
-          result: n('noise'),
+          baseFrequency: round((0.913 * scale) / filter.size, 4),
+          numOctaves: 2,
+          seed,
+          result: n(`${name}-noise`),
         }) +
         buildXMLString('feColorMatrix', {
-          in: n('noise'),
+          in: n(`${name}-noise`),
           type: 'matrix',
-          values: '2.2 0 0 0 -0.6 2.2 0 0 0 -0.6 2.2 0 0 0 -0.6 0 0 0 0 1',
+          values: gray(1, 0),
+          result: n(name),
+        })
+      return (
+        layer(1 / 1.272, filter.seed, 'coarse') +
+        layer(1.272, filter.seed + 1000, 'fine') +
+        buildXMLString('feComposite', {
+          in: n('coarse'),
+          in2: n('fine'),
+          operator: 'arithmetic',
+          k2: 0.5,
+          k3: 0.5,
+          result: n('gray'),
+        }) +
+        buildXMLString('feGaussianBlur', {
+          in: n('gray'),
+          stdDeviation: round(Math.max(2, filter.size)),
+          result: n('blur'),
+        }) +
+        buildXMLString('feColorMatrix', {
+          in: n('blur'),
+          type: 'matrix',
+          values: gray(-1, 1),
+          result: n('low'),
+        }) +
+        buildXMLString('feComposite', {
+          in: n('gray'),
+          in2: n('low'),
+          operator: 'arithmetic',
+          k2: gain,
+          k3: gain,
+          k4: 0.5 - gain,
           result: n('grain'),
         }) +
         buildXMLString('feBlend', {
@@ -492,6 +539,7 @@ function buildSatoriPrimitives(
           result,
         })
       )
+    }
 
     case 'motion-blur': {
       // The average of copies stepped along the line (in user units, so it
@@ -714,13 +762,82 @@ function buildSatoriPrimitives(
     }
 
     case 'erode':
-    case 'dilate':
-      return buildXMLString('feMorphology', {
-        in: input,
-        operator: filter.type,
-        radius: filter.radius,
-        result,
-      })
+    case 'dilate': {
+      // A round brush rather than feMorphology's square one, which would
+      // square off round shapes and the joins of type: the disc is the union
+      // of rectangles with corners on its edge, each applied by feMorphology,
+      // so the result is the maximum (dilate) or minimum (erode) of theirs.
+      // Rectangles are at most about a pixel apart along the edge. The ones
+      // along the axes are half a pixel thick rather than flat, since a zero
+      // radius turns the primitive off.
+      const { radius } = filter
+      const rects: [number, number][] = []
+      if (radius <= 0.75) {
+        rects.push([radius, radius])
+      } else {
+        const start = Math.atan2(0.5, radius)
+        const arc = Math.PI / 2 - 2 * start
+        const count = Math.min(10, Math.max(2, Math.ceil(radius * arc) + 1))
+        for (let i = 0; i < count; i++) {
+          const angle = start + (i / (count - 1)) * arc
+          rects.push(
+            i === 0
+              ? [radius, 0.5]
+              : i === count - 1
+              ? [0.5, radius]
+              : [radius * Math.cos(angle), radius * Math.sin(angle)]
+          )
+        }
+      }
+      const morphology = ([rx, ry]: [number, number], out: string) =>
+        buildXMLString('feMorphology', {
+          in: input,
+          operator: filter.type,
+          radius: rx === ry ? round(rx) : `${round(rx)} ${round(ry)}`,
+          result: out,
+        })
+      if (rects.length === 1) return morphology(rects[0], result)
+      // Lighten and darken take the maximum and minimum of colors, but both
+      // join alphas like `over`, so erosion also keeps only where every
+      // rectangle's result is painted, with `in`.
+      let previous = n('brush0')
+      let primitives = morphology(rects[0], previous)
+      for (let i = 1; i < rects.length; i++) {
+        const brush = n(`brush${i}`)
+        const out = i === rects.length - 1 ? result : n(`step${i}`)
+        primitives += morphology(rects[i], brush)
+        if (filter.type === 'dilate') {
+          primitives += buildXMLString('feBlend', {
+            in: previous,
+            in2: brush,
+            mode: 'lighten',
+            result: out,
+          })
+        } else {
+          primitives +=
+            buildXMLString('feBlend', {
+              in: previous,
+              in2: brush,
+              mode: 'darken',
+              result: n(`darken${i}`),
+            }) +
+            buildXMLString('feComposite', {
+              in: n(`darken${i}`),
+              in2: brush,
+              operator: 'in',
+              result: n(`clip${i}`),
+            }) +
+            buildXMLString('feComposite', {
+              in: n(`clip${i}`),
+              in2: previous,
+              operator: 'in',
+              result: out,
+            })
+        }
+        previous = out
+      }
+      return primitives
+    }
 
     case 'posterize': {
       const steps = Array.from({ length: filter.levels }, (_, i) =>
