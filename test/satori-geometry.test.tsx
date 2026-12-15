@@ -242,6 +242,39 @@ describe('--satori-warp', () => {
     ).toMatchImageSnapshot()
   })
 
+  it('should warp positioned descendants', async () => {
+    // Like a transform, a warp makes a stacking context, so positioned
+    // descendants are drawn with the element, and warped with it.
+    const svg = await satori(
+      <div style={{ display: 'flex', width: 200, height: 100 }}>
+        <div
+          style={
+            {
+              display: 'flex',
+              width: 200,
+              height: 100,
+              '--satori-warp': 'arc(90deg)',
+            } as any
+          }
+        >
+          <div
+            style={{
+              position: 'absolute',
+              left: 20,
+              top: 20,
+              width: 60,
+              height: 40,
+              backgroundColor: 'blue',
+            }}
+          />
+        </div>
+      </div>,
+      { width: 200, height: 100, fonts }
+    )
+    expect(svg).toMatch(/<path fill="blue"/)
+    expect(svg).not.toMatch(/<rect[^>]*fill="blue"/)
+  })
+
   it("shouldn't be inherited", async () => {
     // A warped parent bends its child once, not twice.
     const svg = await satori(

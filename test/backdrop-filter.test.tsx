@@ -75,6 +75,29 @@ describe('backdrop-filter', () => {
         color: 'rgba(0, 0, 0, .4)',
       },
     ])
+    expect(
+      parseBackdropFilter(
+        '--satori-gradient-map(hsl(0 100% 50%), #00f) --satori-palette(hsl(120deg 100% 25%), oklch(100% 0 0)) --satori-halftone(4px hsl(240 100% 50%))',
+        inheritedStyle
+      )
+    ).toEqual([
+      {
+        type: 'gradient-map',
+        colors: [
+          [255, 0, 0],
+          [0, 0, 255],
+        ],
+      },
+      {
+        type: 'palette',
+        colors: [
+          [0, 127.5, 0],
+          [255, 255, 255],
+        ],
+        dither: 0,
+      },
+      expect.objectContaining({ type: 'halftone', color: 'rgb(0,0,255)' }),
+    ])
     expect(parseBackdropFilter('none', inheritedStyle)).toEqual([])
     expect(() => parseBackdropFilter('blur(-2px)', inheritedStyle)).toThrow(
       'Invalid `blur()` radius'

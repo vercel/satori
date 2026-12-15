@@ -1,6 +1,7 @@
 import { it, describe, expect } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { Resvg } from '@resvg/resvg-js'
 import { initFonts, toImage } from './utils.js'
 import satori from '../src/index.js'
 
@@ -141,5 +142,75 @@ describe('Satori filter functions', () => {
         satori(subject(filter), { width: 200, height: 120, fonts })
       ).rejects.toThrow(message)
     }
+  })
+
+  // The color at the middle of a red square drawn with the filter.
+  const centerColor = async (filter: string) => {
+    const svg = await satori(
+      <div style={{ width: 20, height: 20, background: '#e5322b', filter }} />,
+      { width: 20, height: 20, fonts }
+    )
+    const pixels = new Resvg(svg).render().pixels
+    return [...pixels.slice((10 * 20 + 10) * 4, (10 * 20 + 10) * 4 + 4)]
+  }
+
+  it('should snap to palettes with repeated colors', async () => {
+    expect(
+      await centerColor('--satori-palette(#f00, #f00, #f00, #00f)')
+    ).toEqual([255, 0, 0, 255])
+    expect(await centerColor('--satori-palette(#0f0, #0f0)')).toEqual([
+      0, 255, 0, 255,
+    ])
+    expect(
+      await centerColor('--satori-palette(hsl(0 100% 50%), hsl(240 100% 50%))')
+    ).toEqual([255, 0, 0, 255])
+  })
+
+  it('should keep the alpha of translucent shapes in erosion and dilation', async () => {
+    const center = async (filter?: string) => {
+      const svg = await satori(
+        <div
+          style={{
+            width: 20,
+            height: 20,
+            background: 'rgba(229, 50, 43, 0.5)',
+            filter,
+          }}
+        />,
+        { width: 20, height: 20, fonts }
+      )
+      const pixels = new Resvg(svg).render().pixels
+      return [...pixels.slice((10 * 20 + 10) * 4, (10 * 20 + 10) * 4 + 4)]
+    }
+    const plain = await center()
+    expect(plain[3]).toBeCloseTo(128, -1)
+    expect(await center('--satori-erode(2px)')).toEqual(plain)
+    expect(await center('--satori-dilate(3px)')).toEqual(plain)
+  })
+
+  it('should place gradients of filters on the transformed element', async () => {
+    // The vignette spans the element where the transform moves it.
+    const svg = await satori(
+      <div style={{ display: 'flex', width: 300, height: 100 }}>
+        <div
+          style={{
+            width: 100,
+            height: 100,
+            background: '#e5322b',
+            transform: 'translateX(150px)',
+            filter: '--satori-vignette(0.8)',
+          }}
+        />
+      </div>,
+      { width: 300, height: 100, fonts }
+    )
+    const images = [
+      ...svg.matchAll(/href="data:image\/svg\+xml;utf8,([^"]+)"/g),
+    ]
+      .map(([, image]) => decodeURIComponent(image))
+      .join('')
+    expect(images).toContain(
+      '<rect x="150" y="0" width="100" height="100" fill="url(#v)"/>'
+    )
   })
 })

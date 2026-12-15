@@ -37,31 +37,15 @@ export function backdropFilter({
   // image's coordinates (see `resolveBackdrops()`), so its region is the
   // bounding box of the transformed element, with what the filter reads
   // around it.
-  const values = matrix?.match(/-?[\d.]+(?:e[-+]?\d+)?/g)?.map(Number)
-  const [a, b, c, d, e, f] =
-    values && values.length === 6 ? values : [1, 0, 0, 1, 0, 0]
-  const corners = [
-    [left, top],
-    [left + width, top],
-    [left, top + height],
-    [left + width, top + height],
-  ].map(([x, y]) => [a * x + c * y + e, b * x + d * y + f])
-  const xs = corners.map(([x]) => x)
-  const ys = corners.map(([, y]) => y)
-  const scale = Math.max(Math.hypot(a, b), Math.hypot(c, d))
-  const x0 = Math.min(...xs) - expansion.left * scale
-  const y0 = Math.min(...ys) - expansion.top * scale
-  const x1 = Math.max(...xs) + expansion.right * scale
-  const y1 = Math.max(...ys) + expansion.bottom * scale
-
+  const box = transformedBox({ x: left, y: top, width, height }, matrix)
+  const scale = Math.max(Math.hypot(box.a, box.b), Math.hypot(box.c, box.d))
+  const x0 = box.x - expansion.left * scale
+  const y0 = box.y - expansion.top * scale
+  const x1 = box.x + box.width + expansion.right * scale
+  const y1 = box.y + box.height + expansion.bottom * scale
   const placement: FilterPlacement = {
     region: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
-    box: {
-      x: Math.min(...xs),
-      y: Math.min(...ys),
-      width: Math.max(...xs) - Math.min(...xs),
-      height: Math.max(...ys) - Math.min(...ys),
-    },
+    box: { x: box.x, y: box.y, width: box.width, height: box.height },
   }
   let input = 'SourceGraphic'
   let primitives = ''
@@ -264,6 +248,36 @@ export interface FilterArea {
   y: number
   width: number
   height: number
+}
+
+/**
+ * The bounding box of a box transformed by an SVG `matrix(…)`, if any, with
+ * the matrix's linear part.
+ */
+export function transformedBox(box: FilterArea, matrix: string | undefined) {
+  const values = matrix?.match(/-?[\d.]+(?:e[-+]?\d+)?/g)?.map(Number)
+  const [a, b, c, d, e, f] =
+    values && values.length === 6 ? values : [1, 0, 0, 1, 0, 0]
+  const corners = [
+    [box.x, box.y],
+    [box.x + box.width, box.y],
+    [box.x, box.y + box.height],
+    [box.x + box.width, box.y + box.height],
+  ].map(([x, y]) => [a * x + c * y + e, b * x + d * y + f])
+  const xs = corners.map(([x]) => x)
+  const ys = corners.map(([, y]) => y)
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  return {
+    x,
+    y,
+    width: Math.max(...xs) - x,
+    height: Math.max(...ys) - y,
+    a,
+    b,
+    c,
+    d,
+  }
 }
 
 /**
@@ -797,46 +811,62 @@ function buildSatoriPrimitives(
           result: out,
         })
       if (rects.length === 1) return morphology(rects[0], result)
-      // Lighten and darken take the maximum and minimum of colors, but both
-      // join alphas like `over`, so erosion also keeps only where every
-      // rectangle's result is painted, with `in`.
-      let previous = n('brush0')
-      let primitives = morphology(rects[0], previous)
-      for (let i = 1; i < rects.length; i++) {
+      // Lighten and darken take the exact maximum and minimum of opaque
+      // images, but join alphas like `over`, which would build up through
+      // translucent areas. So each rectangle's result is split into its
+      // colors, made opaque, and its alpha as an opaque grey; each is
+      // combined on its own, and the colors are put back under the alpha.
+      const mode = filter.type === 'dilate' ? 'lighten' : 'darken'
+      let primitives = ''
+      let colors = ''
+      let alpha = ''
+      rects.forEach((rect, i) => {
         const brush = n(`brush${i}`)
-        const out = i === rects.length - 1 ? result : n(`step${i}`)
-        primitives += morphology(rects[i], brush)
-        if (filter.type === 'dilate') {
-          primitives += buildXMLString('feBlend', {
-            in: previous,
-            in2: brush,
-            mode: 'lighten',
-            result: out,
+        primitives +=
+          morphology(rect, brush) +
+          buildXMLString('feColorMatrix', {
+            in: brush,
+            type: 'matrix',
+            values: '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1',
+            result: n(`colors${i}`),
+          }) +
+          buildXMLString('feColorMatrix', {
+            in: brush,
+            type: 'matrix',
+            values: '0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 1',
+            result: n(`alpha${i}`),
           })
-        } else {
-          primitives +=
-            buildXMLString('feBlend', {
+        if (i) {
+          for (const [name, previous] of [
+            ['colors', colors],
+            ['alpha', alpha],
+          ]) {
+            primitives += buildXMLString('feBlend', {
               in: previous,
-              in2: brush,
-              mode: 'darken',
-              result: n(`darken${i}`),
-            }) +
-            buildXMLString('feComposite', {
-              in: n(`darken${i}`),
-              in2: brush,
-              operator: 'in',
-              result: n(`clip${i}`),
-            }) +
-            buildXMLString('feComposite', {
-              in: n(`clip${i}`),
-              in2: previous,
-              operator: 'in',
-              result: out,
+              in2: n(`${name}${i}`),
+              mode,
+              result: n(`${name}-joined${i}`),
             })
+          }
         }
-        previous = out
-      }
-      return primitives
+        colors = n(i ? `colors-joined${i}` : 'colors0')
+        alpha = n(i ? `alpha-joined${i}` : 'alpha0')
+      })
+      return (
+        primitives +
+        buildXMLString('feColorMatrix', {
+          in: alpha,
+          type: 'matrix',
+          values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0',
+          result: n('mask'),
+        }) +
+        buildXMLString('feComposite', {
+          in: colors,
+          in2: n('mask'),
+          operator: 'in',
+          result,
+        })
+      )
     }
 
     case 'posterize': {
@@ -1652,13 +1682,18 @@ const toPaletteSpace = (color: number[]) =>
  * they're snapped, by about the distance between palette colors.
  */
 function palette(
-  colors: [number, number, number][],
+  requested: [number, number, number][],
   dither: number,
   input: string,
   n: (suffix: string) => string,
   result: string,
   region: FilterArea
 ) {
+  // Repeated colors, such as those shared by two palettes, would split
+  // their region between them, with a plane between equal colors.
+  const colors = requested.filter(
+    (c, i) => requested.findIndex((o) => o.every((v, k) => v === c[k])) === i
+  )
   const unit = colors.map((c) => c.map((v) => v / 255))
   const space = unit.map(toPaletteSpace)
   const distance = (a: number[], b: number[]) =>
@@ -1681,6 +1716,7 @@ function palette(
             second = i
           }
         })
+        if (second === -1) continue
         neighbors[first].add(second)
         neighbors[second].add(first)
       }
@@ -1777,7 +1813,7 @@ function palette(
       })
       mask = next
     }
-    const [r, g, b] = colors[i]
+    const [r, g, b] = colors[i].map(Math.round)
     const layer = n(`layer${i}`)
     primitives +=
       buildXMLString('feFlood', {

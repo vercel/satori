@@ -1,4 +1,4 @@
-import cssColorParse from 'parse-css-color'
+import { isColor, parseColor, serializeColor } from './color.js'
 
 import { calcDegree, lengthToNumber, splitEffects } from '../utils.js'
 import { ASCII_GLYPHS, ASCII_RAMP } from '../builder/ascii-glyphs.js'
@@ -382,16 +382,13 @@ function parseSatoriFilter(
         .map((color) => color.trim())
         .filter(Boolean)
         .map((color) => {
-          const parsed = cssColorParse(
-            color === 'currentcolor' ? currentColor : color
-          )
+          const parsed = rgbOf(color, currentColor)
           if (!parsed) {
             throw new Error(
               `Invalid color \`${color}\` in \`${fn}\` for \`${property}\`.`
             )
           }
-          const [r, g, b] = parsed.values
-          return [r, g, b] as [number, number, number]
+          return parsed
         })
       if (colors.length < 2) {
         throw new Error(
@@ -405,10 +402,10 @@ function parseSatoriFilter(
       let color = 'black'
       let shape: 'dot' | 'line' = 'dot'
       for (const part of parts) {
+        const asColor = colorOf(part, currentColor)
         if (part === 'dot' || part === 'line') shape = part
-        else if (cssColorParse(part === 'currentcolor' ? currentColor : part)) {
-          color = part === 'currentcolor' ? currentColor : part
-        } else lengths.push(part)
+        else if (asColor) color = asColor
+        else lengths.push(part)
       }
       return {
         type: 'halftone',
@@ -444,9 +441,9 @@ function parseSatoriFilter(
       // Process cyan, the plate that's most often off.
       let color = '#00aeef'
       for (const part of parts) {
-        if (cssColorParse(part === 'currentcolor' ? currentColor : part)) {
-          color = part === 'currentcolor' ? currentColor : part
-        } else lengths.push(part)
+        const asColor = colorOf(part, currentColor)
+        if (asColor) color = asColor
+        else lengths.push(part)
       }
       return {
         type: 'misregister',
@@ -493,18 +490,15 @@ function parseSatoriFilter(
         }
         for (const word of head) {
           const named = NAMED_PALETTES[word.toLowerCase()]
-          const values = named || [
-            word === 'currentcolor' ? currentColor : word,
-          ]
+          const values = named || [word]
           for (const value of values) {
-            const parsed = cssColorParse(value)
+            const parsed = rgbOf(value, currentColor)
             if (!parsed || (!named && head.length > 1)) {
               throw new Error(
                 `Invalid color \`${word}\` in \`${fn}\` for \`${property}\`.`
               )
             }
-            const [r, g, b] = parsed.values
-            colors.push([r, g, b])
+            colors.push(parsed)
           }
         }
       }
@@ -528,9 +522,9 @@ function parseSatoriFilter(
       const rest: string[] = []
       let color: string | undefined
       for (const part of parts) {
-        if (cssColorParse(part === 'currentcolor' ? currentColor : part)) {
-          color = part === 'currentcolor' ? currentColor : part
-        } else rest.push(part)
+        const asColor = colorOf(part, currentColor)
+        if (asColor) color = asColor
+        else rest.push(part)
       }
       if (rest.length > 2) {
         throw new Error(`Invalid \`${fn}\` value in \`${property}\`.`)
@@ -557,9 +551,9 @@ function parseSatoriFilter(
       const rest: string[] = []
       let color = 'black'
       for (const part of parts) {
-        if (cssColorParse(part === 'currentcolor' ? currentColor : part)) {
-          color = part === 'currentcolor' ? currentColor : part
-        } else rest.push(part)
+        const asColor = colorOf(part, currentColor)
+        if (asColor) color = asColor
+        else rest.push(part)
       }
       if (rest.length > 1) {
         throw new Error(`Invalid \`${fn}\` value in \`${property}\`.`)
@@ -582,9 +576,9 @@ function parseSatoriFilter(
         ? splitEffects(argument.replace(quoted[0], ' '), /\s/).filter(Boolean)
         : parts
       for (const part of others) {
-        if (cssColorParse(part === 'currentcolor' ? currentColor : part)) {
-          color = part === 'currentcolor' ? currentColor : part
-        } else rest.push(part)
+        const asColor = colorOf(part, currentColor)
+        if (asColor) color = asColor
+        else rest.push(part)
       }
       const unknown = [...ramp].filter((char) => !(char in ASCII_GLYPHS))
       if (ramp.length < 2 || unknown.length || rest.length > 1) {
@@ -613,6 +607,27 @@ function parseSatoriFilter(
   throw new Error(`Unsupported \`${fn}\` in \`${property}\`.`)
 }
 
+/**
+ * A color as `rgb()` or `rgba()` in sRGB, which every renderer reads in filter
+ * attributes, or `undefined` if the value isn't a color.
+ */
+function colorOf(value: string, currentColor: string) {
+  const color = parseColor(value, currentColor)
+  return color ? serializeColor(color) : undefined
+}
+
+/** A color's sRGB channels, from 0 to 255, or `undefined` if it isn't one. */
+function rgbOf(value: string, currentColor: string) {
+  const color = parseColor(value, currentColor)
+  return color
+    ? (color.slice(0, 3).map((c) => Math.round(c * 1000) / 1000) as [
+        number,
+        number,
+        number
+      ])
+    : undefined
+}
+
 function parseDropShadow(
   value: string,
   inheritedStyle: Record<string, string | number>,
@@ -624,7 +639,7 @@ function parseDropShadow(
   const lengths: string[] = []
 
   for (const part of parts) {
-    if (cssColorParse(part)) {
+    if (isColor(part)) {
       color = part
     } else {
       lengths.push(part)

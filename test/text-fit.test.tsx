@@ -160,4 +160,24 @@ describe('text-fit', () => {
   it('should reject invalid values', async () => {
     await expect(render(box('fit', 'x'), 100)).rejects.toThrow('textFit')
   })
+
+  it('should report invalid values as style errors and ignore them', async () => {
+    const errors: Error[] = []
+    const svg = await satori(box('fit', 'SET TO THE BOX'), {
+      width: 300,
+      height: 100,
+      fonts,
+      onStyleError: (error) => errors.push(error),
+    })
+    expect(errors.map((error) => error.message)).toEqual([
+      expect.stringContaining('textFit'),
+    ])
+    expect(svg).toBe(
+      await satori(box('', 'SET TO THE BOX'), {
+        width: 300,
+        height: 100,
+        fonts,
+      })
+    )
+  })
 })

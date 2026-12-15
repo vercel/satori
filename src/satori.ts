@@ -235,9 +235,9 @@ export async function render(
 
   // What's entirely outside of the image isn't drawn, unless `element()`
   // draws elements again, which can be anywhere, e.g. off the image.
-  const anywhere = pass.elements.referenced.size > 0
-  pass.paintBounds.width = anywhere ? Infinity : pass.root.layout.width
-  pass.paintBounds.height = anywhere ? Infinity : pass.root.layout.height
+  pass.paintBounds.unbounded = pass.elements.referenced.size > 0
+  pass.paintBounds.width = pass.root.layout.width
+  pass.paintBounds.height = pass.root.layout.height
   let content = (await pass.handler.next([0, 0])).value as string
   content = resolveElementReferences(content, pass.elements)
   if (pass.canvas.background) {

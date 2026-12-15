@@ -46,6 +46,7 @@ import outline from './builder/outline.js'
 import {
   buildFilterPrimitive,
   getExpansion,
+  transformedBox,
 } from './builder/backdrop-filter.js'
 import type { BackdropFilter, URLFilter } from './parser/backdrop-filter.js'
 import { Locale, normalizeLocale } from './language.js'
@@ -713,9 +714,15 @@ export default async function* layout(
       ? computedStyle.perspective
       : undefined
 
+  // `--satori-warp` deforms the element and its descendants like a transform.
+  const hasWarp =
+    !!computedStyle[WARP] && String(computedStyle[WARP]).trim() !== 'none'
+
   // These properties make the element the containing block of its fixed
-  // descendants.
+  // descendants, and a stacking context, which keeps its positioned
+  // descendants in what it draws.
   const isFixedContainingBlock =
+    hasWarp ||
     computedStyle.transformStyle === 'preserve-3d' ||
     perspective !== undefined ||
     (computedStyle.transform !== inheritedStyle.transform &&
@@ -746,11 +753,11 @@ export default async function* layout(
       inheritedStyle.transform as unknown as TransformList
   }
 
-  // Transformed elements, and their descendants, can be drawn elsewhere than
-  // their boxes, so they're always drawn, even when their boxes are outside of
-  // the image. Filters can draw outside of what they filter, e.g. with
-  // `drop-shadow()`, so they're checked with a margin.
-  if (!isInheritingTransform) newInheritableStyle._alwaysDrawn = 1
+  // Transformed and warped elements, and their descendants, can be drawn
+  // elsewhere than their boxes, so they're always drawn, even when their boxes
+  // are outside of the image. Filters can draw outside of what they filter,
+  // e.g. with `drop-shadow()`, so they're checked with a margin.
+  if (!isInheritingTransform || hasWarp) newInheritableStyle._alwaysDrawn = 1
   const filterExtent = getFilterExtent(
     computedStyle._filters as unknown as
       | (BackdropFilter | URLFilter)[]
@@ -785,7 +792,7 @@ export default async function* layout(
   // the ancestors' clip, and the clip is applied to the filtered group.
   const hasFilterEffect =
     !!(computedStyle._filters as unknown as unknown[] | undefined)?.length ||
-    !!computedStyle[WARP]
+    hasWarp
   const hoistedClip =
     hasFilterEffect &&
     (computedStyle._inheritedClipPathId || computedStyle._inheritedMaskId)
@@ -1510,8 +1517,24 @@ export default async function* layout(
           expansion.bottom,
       }
       // Gradients of filter functions, e.g. vignettes, span the element's
-      // border box.
-      const elementBox = { x: left, y: top, width, height }
+      // border box, where it's drawn: its transform is already applied to
+      // what's filtered.
+      const transformed = transformedBox(
+        { x: left, y: top, width, height },
+        computedStyle.transform
+          ? buildTransform(
+              { left, top, width, height },
+              computedStyle.transform,
+              isInheritingTransform
+            ) || undefined
+          : undefined
+      )
+      const elementBox = {
+        x: transformed.x,
+        y: transformed.y,
+        width: transformed.width,
+        height: transformed.height,
+      }
       const primitives = functions
         .map((filter, index) =>
           buildFilterPrimitive(
