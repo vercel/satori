@@ -147,6 +147,38 @@ describe('Limits', () => {
     expect(buildLongShadows(outline, [{ ...shadow, length: 0 }], 's')).toBe('')
   })
 
+  it('should orient contours far out, past exact cell numbers', async () => {
+    const shadow = { length: 20, angle: 45, color: 'red', fade: false }
+    const far = 2 ** 60
+    for (const outline of [
+      `M${far} 0h1v1h-1Z M0 0h1v1h-1Z`,
+      `M${far} 0h1v1h-1Z M${far + 4096} 0h1v1h-1Z`,
+      `M${far} 0h${far}v1h-${far}Z M0 0h1v1h-1Z`,
+    ]) {
+      expect(
+        timed(() => buildLongShadows(outline, [shadow], 's'), 1000)
+      ).toContain('<path')
+    }
+    const svg = await satori(
+      <div style={{ display: 'flex', width: 100, height: 100 }}>
+        <div
+          style={{
+            position: 'absolute',
+            left: far,
+            top: 0,
+            width: 1,
+            height: 1,
+            background: 'red',
+            transform: 'rotate(1deg)',
+            '--satori-long-shadow': '20px 45deg #000',
+          }}
+        />
+      </div>,
+      { width: 100, height: 100, fonts }
+    )
+    expect(svg).toContain('<svg')
+  })
+
   it('should share clip wrappers between shapes under the same clips', async () => {
     const children = Array.from({ length: 200 }, (_, i) => (
       <div key={i} style={{ width: 4, height: 4, background: 'red' }} />

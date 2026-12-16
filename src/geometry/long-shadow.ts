@@ -112,6 +112,9 @@ const contains = (polygon: Point[], [x, y]: Point) => {
   return inside
 }
 
+/** The most edges that orienting the contours of an outline tests. */
+const MAX_CONTAINMENT_EDGES = 50_000_000
+
 /**
  * The polygons wound by their nesting: outer contours (inside an even number
  * of others) like the swept edges, holes (inside an odd number, like the
@@ -135,32 +138,58 @@ function orient(polygons: Point[][]): Point[][] {
   })
   const sizes = bounds
     .map(([x0, y0, x1, y1]) => Math.max(x1 - x0, y1 - y0))
+    .filter(Number.isFinite)
     .sort((a, b) => a - b)
   const cell = Math.max(sizes[sizes.length >> 1] || 0, 1e-6)
+  // Cells are counted from the contours' corner, and only where they're
+  // exact integers: other contours, far out, are tested for every point,
+  // like those that would cover too many cells.
+  const origin = bounds.reduce(
+    ([ox, oy], [x0, y0]) => [
+      Number.isFinite(x0) ? Math.min(ox, x0) : ox,
+      Number.isFinite(y0) ? Math.min(oy, y0) : oy,
+    ],
+    [Infinity, Infinity]
+  )
+  const [ox, oy] = origin.map((v) => (Number.isFinite(v) ? v : 0))
+  const cellOf = (x: number, y: number) => {
+    const cx = Math.floor((x - ox) / cell)
+    const cy = Math.floor((y - oy) / cell)
+    return Number.isSafeInteger(cx) && Number.isSafeInteger(cy)
+      ? [cx, cy]
+      : undefined
+  }
   const grid = new Map<string, number[]>()
-  // Contours that would cover too many cells are tested for every point.
   const large: number[] = []
   bounds.forEach(([x0, y0, x1, y1], i) => {
-    const [cx0, cy0] = [Math.floor(x0 / cell), Math.floor(y0 / cell)]
-    const [cx1, cy1] = [Math.floor(x1 / cell), Math.floor(y1 / cell)]
-    if (!((cx1 - cx0 + 1) * (cy1 - cy0 + 1) <= 64)) return large.push(i)
-    for (let cx = cx0; cx <= cx1; cx++)
-      for (let cy = cy0; cy <= cy1; cy++) {
-        const key = `${cx},${cy}`
+    const from = cellOf(x0, y0)
+    const to = cellOf(x1, y1)
+    if (!from || !to) return large.push(i)
+    const across = to[0] - from[0] + 1
+    const down = to[1] - from[1] + 1
+    if (!(across * down <= 64)) return large.push(i)
+    for (let dx = 0; dx < across; dx++)
+      for (let dy = 0; dy < down; dy++) {
+        const key = `${from[0] + dx},${from[1] + dy}`
         const list = grid.get(key)
         if (list) list.push(i)
         else grid.set(key, [i])
       }
   })
+  // A budget of edges tested in all; past it, the rest count as outside,
+  // which can only wind a hole the wrong way.
+  let budget = MAX_CONTAINMENT_EDGES
   return polygons.map((polygon, i) => {
     const point = polygon[0]
     const [x, y] = point
-    const nearby =
-      grid.get(`${Math.floor(x / cell)},${Math.floor(y / cell)}`) || []
+    const at = cellOf(x, y)
+    const nearby = (at && grid.get(`${at[0]},${at[1]}`)) || []
     let depth = 0
     for (const j of [...nearby, ...large]) {
       const [x0, y0, x1, y1] = bounds[j]
-      if (j === i || x < x0 || x > x1 || y < y0 || y > y1) continue
+      if (j === i || !(x >= x0 && x <= x1 && y >= y0 && y <= y1)) continue
+      if (budget < polygons[j].length) break
+      budget -= polygons[j].length
       if (contains(polygons[j], point)) depth++
     }
     const positive = signedArea(polygon) > 0
