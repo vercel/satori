@@ -62,8 +62,8 @@ They go in `filter` or `backdropFilter`, alone or with standard functions, appli
 | `--satori-misregister()` | `[ <length> <angle>? ]? <color>?` | `4px 45deg #00aeef` |
 | `--satori-roughen()` | `[ <length> <length>? <integer>? ]?` (amount, size, seed) | `1px 3px 0` |
 | `--satori-pixelate()` | `[ <length> <length>? ]?` (width, height) | `8px`, square |
-| `--satori-dither()` | `<length>? <color>?` | `2px black` |
-| `--satori-ascii()` | `<length>? <string>? <color>?` (cell width, ramp light to dark, color) | `10px " .:-=+*#%@" black` |
+| `--satori-dither()` | `<length>? [ <color> \| color <integer>? ]?` | `2px black`; `4` levels with `color` |
+| `--satori-ascii()` | `<length>? <string>? [ <color> \| color ]?` (cell width, ramp light to dark, color) | `10px " .:-=+*#%@" black` |
 | `--satori-vignette()` | `<number>? <color>?` | `0.5 black` |
 | `--satori-glitch()` | `[ <length> <length>? <integer>? ]?` (shift, band height, seed) | `12px 8px 0` |
 | `--satori-progressive-blur()` | `[ <length> <angle>? ]?` | `8px 180deg` |
@@ -74,12 +74,13 @@ They go in `filter` or `backdropFilter`, alone or with standard functions, appli
 
 Behavior and gotchas:
 
-- **Darkness** is one minus luminance. Halftone, dither, pixelate's sampling and ASCII read it, and count transparent areas as white paper. They need tone: a solid black shape comes out as solid ink, solid blocks or one repeated character. Give the shape a gradient (on text, `backgroundImage` with `backgroundClip: 'text'` and a transparent `color`).
+- **Darkness** is one minus luminance. Halftone, dither and ASCII read it, and count transparent areas as white paper. Dither and ASCII stretch it so the lightest tenth is paper and the darkest tenth solid ink. They need tone: a solid black shape comes out as solid ink, solid blocks or one repeated character. Give the shape a gradient (on text, `backgroundImage` with `backgroundClip: 'text'` and a transparent `color`).
 - **Ink on transparent:** halftone, dither and ASCII draw only the ink, in the given color, and leave the rest transparent, so whatever is behind shows as the paper.
 - **Grids are anchored to the image's top left**, not the element's: elements screened, dithered or pixelated alike share a grid.
 - **Halftone:** ink covers as much of each cell as the element is dark. Dots are round in light tones, touch in a checkerboard at 50% and become holes in the dark; `line` makes parallel lines along the angle (`0deg` horizontal). Any angle works, exactly. For several inks, screen each ink's layer at its own angle and overprint with `mixBlendMode: 'multiply'`.
-- **Pixelate, dither, ASCII sizes** are rounded to odd pixels (dither from 3px), so each block or cell has a middle pixel to sample.
-- **ASCII** draws a built-in 5×7 pixel font, not your fonts, so a ramp may only use space and `` .,:;'`-_~=+*^!|/\<>[]il1o0xX?#%&$8BMW@█ ``, at least two of them; anything else throws. Quote the ramp. Cells are 4/3 as tall as wide.
+- **Pixelate, dither, ASCII** take the average color of each block or cell (dither from 3px); sizes are rounded to odd pixels. Text pixelates to soft blocks of its tone. A block over an element's edge is opaque if the element covers its middle or half of it; otherwise it's translucent.
+- **Dither `color`** keeps the element's colors: each channel is dithered between that many levels (`4` by default; `2` gives eight colors). Use it on colorful cards, where one ink flattens everything to one gray texture.
+- **ASCII** draws the characters in the element's font, weight and style, fitted to the cell: set a monospaced `fontFamily` on the filtered element for a terminal look. Any characters work, 2 to 64 of them; quote the ramp. Each darkness picks the character whose measured ink is nearest, so order is approximate and repeats do nothing. A ramp written dense to sparse (`"@%#*+=-:. "`) is light on dark: brightness picks, and transparent counts as black. `color` draws each character in its cell's color. Cells are 4/3 as tall as wide.
 - **Vignette** spans the element's border box; what the element draws outside it isn't darkened. Progressive blur grows across the border box too. It multiplies, so a transparent element stays transparent.
 - **Palette** snaps every color to the nearest palette color (lightness counts most, so grays stay gray) and keeps alpha. Put it last, after pixelate or other filters, so the result has only those colors; anything after it (blur, glow) adds new ones. The built-in palettes are the machines' published colors. `dither` patterns areas between two palette colors; a large element of a flat in-between color becomes all pattern, so use it on photos and gradients, or pick colors that are in the palette.
 - **Scanlines** darken between lines on any element; on a light page they read as a texture, on a dark screen as a CRT. Lines 3–4px apart read at OG size; 2px turns to gray in a thumbnail.

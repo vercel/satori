@@ -79,6 +79,10 @@ describe('Satori filter functions', () => {
     ['pixelation', '--satori-pixelate(7px)'],
     ['dithering', '--satori-dither(2px #1b2a6b)'],
     ['ascii art', '--satori-ascii(6px)'],
+    ['dithering in color', '--satori-dither(3px color)'],
+    ['dithering in two levels of color', '--satori-dither(2px color 2)'],
+    ['ascii art in color', '--satori-ascii(6px color)'],
+    ['ascii art light on dark', '--satori-ascii(6px "@#+:. " color)'],
     ['a vignette', '--satori-vignette(0.8)'],
     ['a glitch', '--satori-glitch(10px 5px 2)'],
     ['a progressive blur', '--satori-progressive-blur(8px)'],
@@ -123,7 +127,7 @@ describe('Satori filter functions', () => {
       })
     ).rejects.toThrow('two colors')
     await expect(
-      satori(subject('--satori-ascii(6px "ab")'), {
+      satori(subject('--satori-ascii(6px "aa")'), {
         width: 200,
         height: 120,
         fonts,
@@ -134,6 +138,9 @@ describe('Satori filter functions', () => {
       ['--satori-palette(sepia)', 'Invalid color'],
       ['--satori-palette(c64 dither 2px, #fff)', 'Invalid'],
       ['--satori-pixelate(4px 4px 4px)', 'Invalid'],
+      ['--satori-dither(2px color #000)', 'Invalid'],
+      ['--satori-dither(2px color 1)', 'Invalid'],
+      ['--satori-ascii(8px color #000)', 'Invalid'],
       ['--satori-scanlines(3px 0.5 2)', 'Invalid'],
       ['--satori-lens(8px 20px 2)', 'Invalid'],
       ['--satori-lens(8px 0)', 'Invalid'],

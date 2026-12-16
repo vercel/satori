@@ -98,6 +98,18 @@ describe('backdrop-filter', () => {
       },
       expect.objectContaining({ type: 'halftone', color: 'rgb(0,0,255)' }),
     ])
+    expect(
+      parseBackdropFilter(
+        '--satori-dither(3px color) --satori-dither(color 2) --satori-dither(#e5322b) --satori-ascii(8px "@#. " color) --satori-ascii("░▒▓█")',
+        inheritedStyle
+      )
+    ).toEqual([
+      { type: 'dither', cell: 3, color: 'black', levels: 4 },
+      { type: 'dither', cell: 2, color: 'black', levels: 2 },
+      { type: 'dither', cell: 2, color: 'rgb(229,50,43)' },
+      { type: 'ascii', cell: 8, ramp: '@#. ', color: 'black', colored: true },
+      { type: 'ascii', cell: 10, ramp: '░▒▓█', color: 'black', colored: false },
+    ])
     expect(parseBackdropFilter('none', inheritedStyle)).toEqual([])
     expect(() => parseBackdropFilter('blur(-2px)', inheritedStyle)).toThrow(
       'Invalid `blur()` radius'

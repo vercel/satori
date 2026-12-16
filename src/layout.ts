@@ -42,8 +42,10 @@ import {
   type InlineEnv,
 } from './text/inline.js'
 import rect from './builder/rect.js'
+import { buildAsciiGlyphs } from './builder/ascii-font.js'
 import outline from './builder/outline.js'
 import {
+  asciiCell,
   buildFilterPrimitive,
   getExpansion,
   transformedBox,
@@ -417,6 +419,32 @@ export default async function* layout(
     context.pointScaleFactor,
     context.listDepth
   )
+  // ASCII art draws its characters in the element's font.
+  for (const key of ['_filters', '_backdropFilters'] as const) {
+    const filters = computedStyle[key] as unknown as
+      | (BackdropFilter | URLFilter)[]
+      | undefined
+    if (!filters?.some((filter) => filter.type === 'ascii')) continue
+    ;(computedStyle as Record<string, unknown>)[key] = filters.map((filter) => {
+      if (filter.type !== 'ascii') return filter
+      const { width, height } = asciiCell(filter.cell)
+      return {
+        ...filter,
+        glyphs: buildAsciiGlyphs(
+          filter.ramp,
+          width,
+          height,
+          font.getEngine(
+            computedStyle.fontSize as number,
+            'normal',
+            computedStyle as any,
+            newLocale
+          )
+        ),
+      }
+    })
+  }
+
   // Like in browsers, the root element establishes an independent formatting
   // context, so the margins of its children don't collapse through it.
   if (context.formattingContext === 'root' && node.style.display === 'block') {

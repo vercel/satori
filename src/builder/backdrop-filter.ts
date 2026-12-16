@@ -1,6 +1,5 @@
 import type { BackdropFilter } from '../parser/backdrop-filter.js'
 import { buildXMLString } from '../utils.js'
-import { ASCII_GLYPHS, buildAsciiGlyph } from './ascii-glyphs.js'
 
 export function backdropFilter({
   id,
@@ -1116,28 +1115,68 @@ function buildSatoriPrimitives(
     }
 
     case 'dither': {
-      // An 8×8 Bayer matrix of thresholds, each a square of `cell`, tiled,
-      // and ink wherever the element is darker than the threshold there.
-      // Transparent areas count as paper. Cells of 3px and more sample the
-      // element at their centers first, so each is all ink or none.
+      // An 8×8 Bayer matrix of thresholds, each a square of `cell`, tiled.
+      // Cells of 3px and more take the average of their area first, so each
+      // is all ink or none.
       const cell =
         filter.cell < 3
           ? Math.max(1, Math.round(filter.cell))
           : oddPixels(filter.cell)
       const source = cell >= 3 ? n('pixels') : input
-      return (
+      const primitives =
         (cell >= 3 ? pixelate(input, cell, cell, n, n('pixels'), region) : '') +
+        bayerField(cell, n, n('field'), region)
+      const { levels } = filter
+      if (levels) {
+        // Each color channel is snapped to one of `levels` steps after the
+        // threshold t moves it: floor(c · (levels − 1) + t), in bins of
+        // 1 / levels, so colors between two steps become a pattern of both.
+        return (
+          primitives +
+          buildXMLString('feComposite', {
+            in: source,
+            in2: n('field'),
+            operator: 'arithmetic',
+            k2: round((levels - 1) / levels, 6),
+            k3: round(1 / levels, 6),
+            result: n('moved'),
+          }) +
+          buildXMLString(
+            'feComponentTransfer',
+            { in: n('moved'), result: n('snapped') },
+            ['feFuncR', 'feFuncG', 'feFuncB']
+              .map((fn) =>
+                buildXMLString(fn, {
+                  type: 'discrete',
+                  tableValues: Array.from({ length: levels }, (_, k) =>
+                    round(k / (levels - 1), 4)
+                  ).join(' '),
+                })
+              )
+              .join('')
+          ) +
+          buildXMLString('feComposite', {
+            in: n('snapped'),
+            in2: source,
+            operator: 'in',
+            result,
+          })
+        )
+      }
+      // Otherwise ink wherever the element is darker than the threshold
+      // there. Transparent areas count as paper.
+      return (
+        primitives +
         onPaper(source, n, n('paper')) +
         buildXMLString('feColorMatrix', {
           in: n('paper'),
           type: 'matrix',
           values: grayMatrix(
-            LUMINANCE.map((w) => -w),
-            1
+            LUMINANCE.map((w) => -w * TONE.scale),
+            TONE.offset
           ),
           result: n('dark'),
         }) +
-        bayerField(cell, n, n('field'), region) +
         buildXMLString('feComposite', {
           in: n('dark'),
           in2: n('field'),
@@ -1167,32 +1206,36 @@ function buildSatoriPrimitives(
     }
 
     case 'ascii': {
-      // Cells sampled at their centers, their darkness (transparent counts as
-      // paper) picks a character of the ramp: one layer per character, its
-      // glyph tiled over the cells of its band of darkness.
-      const width = oddPixels(filter.cell)
-      const height = oddPixels((filter.cell * 4) / 3)
+      // Each cell's average darkness picks a character of the ramp: one layer
+      // per character, its glyph tiled over the cells of its band. A ramp
+      // from dense to sparse is light on dark: brightness picks instead, and
+      // transparent areas count as black rather than paper.
+      const { width, height } = asciiCell(filter.cell)
       const chars = [...filter.ramp]
+      const glyphs = filter.glyphs || {}
+      const inkOf = (char: string) => glyphs[char]?.ink ?? 0
+      const inverted = inkOf(chars[0]) > inkOf(chars[chars.length - 1])
+      const bands = asciiBands(chars, inkOf, inverted)
       let primitives =
         pixelate(input, width, height, n, n('pixels'), region) +
-        onPaper(n('pixels'), n, n('paper')) +
+        onPaper(n('pixels'), n, n('paper'), inverted ? '#000' : '#fff') +
         buildXMLString('feColorMatrix', {
           in: n('paper'),
           type: 'matrix',
           values: `0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${LUMINANCE.map(
-            (w) => -w
-          ).join(' ')} 0 1`,
+            (w) => -w * TONE.scale
+          ).join(' ')} 0 ${TONE.offset}`,
           result: n('dark'),
         })
       const layers: string[] = []
-      // A character repeated in the ramp, to widen its band, is one layer.
-      chars.forEach((char, i) => {
-        if (!ASCII_GLYPHS[char].length || chars.indexOf(char) !== i) return
-        const glyphs = pattern(
+      new Set(bands).forEach((char) => {
+        if (!glyphs[char]?.path) return
+        const i = layers.length
+        const tile = pattern(
           'g',
           width,
           height,
-          buildAsciiGlyph(char, width, height, filter.color),
+          `<path d="${glyphs[char].path}" fill="${filter.color}" shape-rendering="geometricPrecision"/>`,
           region
         )
         primitives +=
@@ -1201,10 +1244,10 @@ function buildSatoriPrimitives(
             { in: n('dark'), result: n(`band${i}`) },
             buildXMLString('feFuncA', {
               type: 'discrete',
-              tableValues: chars.map((c) => (c === char ? 1 : 0)).join(' '),
+              tableValues: bands.map((c) => (c === char ? 1 : 0)).join(' '),
             })
           ) +
-          regionImage(glyphs, region, n(`field${i}`)) +
+          regionImage(tile, region, n(`field${i}`)) +
           buildXMLString('feComposite', {
             in: n(`field${i}`),
             in2: n(`band${i}`),
@@ -1213,17 +1256,29 @@ function buildSatoriPrimitives(
           })
         layers.push(n(`layer${i}`))
       })
+      if (!layers.length) {
+        return (
+          primitives + buildXMLString('feFlood', { 'flood-opacity': 0, result })
+        )
+      }
       return (
         primitives +
-        (layers.length
-          ? buildXMLString(
-              'feMerge',
-              { result },
-              layers
-                .map((layer) => buildXMLString('feMergeNode', { in: layer }))
-                .join('')
-            )
-          : buildXMLString('feFlood', { 'flood-opacity': 0, result }))
+        buildXMLString(
+          'feMerge',
+          { result: filter.colored ? n('glyphs') : result },
+          layers
+            .map((layer) => buildXMLString('feMergeNode', { in: layer }))
+            .join('')
+        ) +
+        // In color, the glyphs take the colors of their cells.
+        (filter.colored
+          ? buildXMLString('feComposite', {
+              in: n('pixels'),
+              in2: n('glyphs'),
+              operator: 'in',
+              result,
+            })
+          : '')
       )
     }
 
@@ -1349,6 +1404,47 @@ function buildSatoriPrimitives(
     }
   }
   return undefined
+}
+
+/**
+ * Darkness, one minus luminance, is stretched so the lightest tenth counts as
+ * paper and the darkest tenth as solid ink: near-white paper stays clean and
+ * near-black type solid. d' = 1.25 · (d − 0.1).
+ */
+const TONE = { scale: 1.25, offset: 1.125 }
+
+/** The cell of `--satori-ascii()` of a width: odd sizes, 4/3 as tall. */
+export function asciiCell(cell: number) {
+  return { width: oddPixels(cell), height: oddPixels((cell * 4) / 3) }
+}
+
+/**
+ * The character for each of 64 bands of darkness: the one whose ink, as a
+ * share of the most inked character's, is nearest the band's darkness, so
+ * the ramp is matched to the glyphs of the font. Light on dark, the bands
+ * are of brightness.
+ */
+function asciiBands(
+  chars: string[],
+  inkOf: (char: string) => number,
+  inverted: boolean
+) {
+  const unique = [...new Set(chars)].sort((a, b) => inkOf(a) - inkOf(b))
+  const most = inkOf(unique[unique.length - 1]) || 1
+  const bands = Array.from({ length: 64 }, (_, k) => {
+    const darkness = (k + 0.5) / 64
+    let best = unique[0]
+    for (const char of unique) {
+      if (
+        Math.abs(inkOf(char) / most - darkness) <
+        Math.abs(inkOf(best) / most - darkness)
+      ) {
+        best = char
+      }
+    }
+    return best
+  })
+  return inverted ? bands.reverse() : bands
 }
 
 /** A whole, odd number of pixels, at least one: a cell with a middle pixel. */
@@ -1539,9 +1635,10 @@ function sharpen(input: string, result: string) {
 }
 
 /**
- * Blocks of `width` × `height` from the top left of the image, each the color
- * at its middle. Every pixel is moved by `feDisplacementMap` to sample the
- * middle of its block, so this works at any resolution (browsers run filters
+ * Blocks of `width` × `height` from the top left of the image, each the
+ * average color of its area. The element is blurred by a Gaussian with a
+ * box's variance (size² / 12), then every pixel is moved by
+ * `feDisplacementMap` to sample the middle of its block, so this works at any resolution (browsers run filters
  * at device pixels), and whole pixels are moved, so translucent samples keep
  * their exact alpha.
  *
@@ -1563,6 +1660,60 @@ function pixelate(
 ) {
   if (width <= 1 && height <= 1)
     return buildXMLString('feOffset', { in: input, result })
+  // feColorMatrix works on unpremultiplied colors, so setting alpha to one
+  // gives the average color of the opaque parts only: blocks straddling the
+  // element's edge don't fade into what's outside. Alpha is the union of the
+  // average's and the pixel's own, a + b − ab, so opaque areas stay opaque,
+  // then doubled: blocks mostly over the element are opaque too, and thin
+  // shapes on transparent become blocks twice as opaque as their coverage.
+  const alphaOnly = '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'
+  const average =
+    buildXMLString('feGaussianBlur', {
+      in: input,
+      stdDeviation: `${round(width / Math.sqrt(12))} ${round(
+        height / Math.sqrt(12)
+      )}`,
+      result: n('avg'),
+    }) +
+    buildXMLString('feColorMatrix', {
+      in: n('avg'),
+      type: 'matrix',
+      values: '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1',
+      result: n('avgColor'),
+    }) +
+    buildXMLString('feColorMatrix', {
+      in: n('avg'),
+      type: 'matrix',
+      values: alphaOnly,
+      result: n('avgAlpha'),
+    }) +
+    buildXMLString('feColorMatrix', {
+      in: input,
+      type: 'matrix',
+      values: alphaOnly,
+      result: n('ownAlpha'),
+    }) +
+    buildXMLString('feComposite', {
+      in: n('avgAlpha'),
+      in2: n('ownAlpha'),
+      operator: 'arithmetic',
+      k1: -1,
+      k2: 1,
+      k3: 1,
+      result: n('union'),
+    }) +
+    buildXMLString(
+      'feComponentTransfer',
+      { in: n('union'), result: n('alpha') },
+      buildXMLString('feFuncA', { type: 'table', tableValues: '0 1 1' })
+    ) +
+    buildXMLString('feComposite', {
+      in: n('avgColor'),
+      in2: n('alpha'),
+      operator: 'in',
+      result: n('averaged'),
+    })
+  input = n('averaged')
   // The displacement is scale × (channel − 0.5), so a channel falling from
   // 0.5 + length / 2scale to 0.5 − length / 2scale across a block moves its
   // pixels from up to half a block after the middle to half a block before.
@@ -1618,6 +1769,7 @@ function pixelate(
     )
   }
   return (
+    average +
     axisMap(width, 'x') +
     axisMap(height, 'y') +
     buildXMLString('feComposite', {
@@ -2003,9 +2155,14 @@ function halftoneTone(shape: 'dot' | 'line') {
 }
 
 /** The input over white paper, so transparent areas count as light. */
-function onPaper(input: string, n: (suffix: string) => string, result: string) {
+function onPaper(
+  input: string,
+  n: (suffix: string) => string,
+  result: string,
+  paper = '#fff'
+) {
   return (
-    buildXMLString('feFlood', { 'flood-color': '#fff', result: n('white') }) +
+    buildXMLString('feFlood', { 'flood-color': paper, result: n('white') }) +
     buildXMLString('feComposite', {
       in: input,
       in2: n('white'),
