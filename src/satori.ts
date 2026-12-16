@@ -9,6 +9,7 @@ import {
 } from './handler/compute.js'
 import type { ProjectPlane } from './builder/transform.js'
 
+import type { LegacyCompatibilityOptions } from './legacy-compatibility.js'
 import layout from './layout.js'
 import FontLoader, { FontOptions } from './font.js'
 import svg from './builder/svg.js'
@@ -129,8 +130,13 @@ export type SatoriOptions = (
    * layout nor snaps what is drawn. Defaults to `1`.
    */
   pointScaleFactor?: number
+  /**
+   * Restores layout behaviors of earlier versions of Satori, for code written
+   * against them. See {@link LegacyCompatibilityOptions}.
+   */
+  legacyCompatibility?: LegacyCompatibilityOptions
 }
-export type { SatoriNode }
+export type { SatoriNode, LegacyCompatibilityOptions }
 
 const satori: (element: ReactNode, options: SatoriOptions) => Promise<string> =
   render
@@ -283,9 +289,19 @@ export async function render(
     await preProcessNode(tree, svgFilters)
 
     // Like the initial containing block, the root element is laid out in a
-    // block formatting context.
+    // block formatting context. In Satori 0.29, it's an item of a wrapping
+    // flex row instead.
     const root = new LayoutNode({
-      display: 'flow-root',
+      ...(options.legacyCompatibility?.display === 'flex'
+        ? {
+            display: 'flex',
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'flex-start',
+            alignContent: 'flex-start',
+            justifyContent: 'flex-start',
+          }
+        : { display: 'flow-root' }),
       width: definedWidth || 'auto',
       height: definedHeight || 'auto',
       overflowX: 'hidden',
@@ -321,6 +337,7 @@ export async function render(
       onStyleError,
       convertColors: options.convertColors ?? true,
       pointScaleFactor: options.pointScaleFactor,
+      legacyCompatibility: options.legacyCompatibility,
       replacedElements,
       projectPlane,
       // Fixed elements are positioned relative to the viewport by default.

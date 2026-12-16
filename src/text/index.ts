@@ -168,7 +168,13 @@ export default async function* buildTextNodes(
 
   // Like the anonymous flex item around text in CSS, or the paragraph of a
   // block container.
-  const textContainer = context.textNode ?? new LayoutNode({ flexShrink: 1 })
+  const textContainer =
+    context.textNode ??
+    new LayoutNode(
+      context.legacyCompatibility?.minSize === 0
+        ? { flexShrink: 1, minWidth: 0, minHeight: 0 }
+        : { flexShrink: 1 }
+    )
   if (!context.textNode) parent.insertChild(textContainer)
 
   // Get the correct font according to the container style.

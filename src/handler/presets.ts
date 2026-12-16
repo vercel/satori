@@ -12,23 +12,30 @@ const block = { display: DEFAULT_DISPLAY }
 const hidden = { display: 'none' }
 const inlineBlock = { display: 'inline-block' }
 
-export default {
-  // Elements that aren't rendered.
-  area: hidden,
-  base: hidden,
-  basefont: hidden,
-  datalist: hidden,
-  head: hidden,
-  link: hidden,
-  meta: hidden,
-  noembed: hidden,
-  noframes: hidden,
-  param: hidden,
-  rp: hidden,
-  script: hidden,
-  style: hidden,
-  template: hidden,
-  title: hidden,
+// Elements that aren't rendered.
+const HIDDEN_ELEMENTS = [
+  'area',
+  'base',
+  'basefont',
+  'datalist',
+  'head',
+  'link',
+  'meta',
+  'noembed',
+  'noframes',
+  'param',
+  'rp',
+  'script',
+  'style',
+  'template',
+  'title',
+]
+const hiddenPresets: Record<string, typeof hidden> = Object.fromEntries(
+  HIDDEN_ELEMENTS.map((type) => [type, hidden])
+)
+
+const presets = {
+  ...hiddenPresets,
 
   // The document, as when a page is rendered.
   html: block,
@@ -261,4 +268,52 @@ export default {
     whiteSpace: 'pre',
   },
   textarea: inlineBlock,
+}
+
+export default presets
+
+/**
+ * The presets of Satori 0.29, where elements are flex containers, for
+ * `legacyCompatibility.display`.
+ */
+export const legacyPresets: Record<string, Record<string, string | number>> = {
+  ...hiddenPresets,
+  ...Object.fromEntries(
+    [
+      'p',
+      'div',
+      'blockquote',
+      'center',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+      'pre',
+      'u',
+      'strong',
+      'b',
+      'i',
+      'em',
+      'code',
+      'kbd',
+      'mark',
+      'big',
+      'small',
+      's',
+    ].map((type) => {
+      const preset: Record<string, string | number> = presets[type]
+      return [type, preset.display ? { ...preset, display: 'flex' } : preset]
+    })
+  ),
+  hr: {
+    display: 'flex',
+    marginTop: '0.5em',
+    marginBottom: '0.5em',
+    marginLeft: 'auto',
+    marginRight: 'auto',
+    borderWidth: 1,
+    borderStyle: 'solid',
+  },
 }

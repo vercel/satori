@@ -755,6 +755,31 @@ const svg = await satori(
 
 Colors in gradients are converted either way. SVG interpolates gradients in sRGB, so Satori adds stops to gradients that are interpolated in another color space: those with a color space like `linear-gradient(in oklch, red, blue)`, and those in Oklab by default because they have colors from `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`, `color-mix()` or relative colors.
 
+### Legacy Compatibility
+
+Satori's layout has been updated to align more closely with browser defaults. `legacyCompatibility` can restore defaults to match older versions of Satori.
+
+There is extended documentation available on the `LegacyCompatibilityOptions` type definition.
+
+```jsx
+const svg = await satori(element, {
+  ...,
+  legacyCompatibility: {
+    display: 'flex', // changed to 'browser' in 0.38.1
+    boxSizing: 'border-box', // changed to 'content-box' in 0.42.0
+    position: 'relative', // changed to 'static' in 0.42.0
+    borderStyle: 'solid', // changed to 'none' in 0.42.0
+    flexShrink: 0, // changed to 1 in 0.37.0
+    minSize: 0, // changed to 'auto' in 0.37.0
+    alignContent: 'flex-start', // changed to 'normal' in 0.38.0
+    svgSize: 'viewBox', // changed to 'browser' in 0.62.0
+    svgAspectRatio: 'stretch', // changed to 'preserve' in 0.61.0
+  },
+})
+```
+
+These options may be removed from future versions of Satori without notice.
+
 ### Debug
 
 To draw the bounding box for debugging, you can pass `debug: true` as an option:
