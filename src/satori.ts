@@ -26,6 +26,7 @@ import { cache, inflightRequests } from './handler/image.js'
 import { buildXMLString, segment, toLayoutScale } from './utils.js'
 import { initHarfBuzz } from './harfbuzz.js'
 import { resolveBackdrops } from './builder/backdrop-filter.js'
+import { nestClipChains } from './builder/clip-path.js'
 import { getVerticalSizes, type VerticalWriting } from './writing-mode.js'
 import {
   resolveElementReferences,
@@ -254,7 +255,7 @@ export async function render(
   return svg({
     width: pass.root.layout.width,
     height: pass.root.layout.height,
-    content: resolveBackdrops(content),
+    content: nestClipChains(resolveBackdrops(content)),
   })
 
   /**

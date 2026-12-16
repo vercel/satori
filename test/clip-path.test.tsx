@@ -210,4 +210,53 @@ describe('clipPath', () => {
     )
     expect(await toImage(svg, 100)).toMatchImageSnapshot()
   })
+
+  it('should also clip descendants of nested clipping groups in groups', async () => {
+    // librsvg ignores `clip-path` on a <clipPath>, so the ancestors' clips are
+    // applied with groups where a chained clip is used.
+    const svg = await satori(
+      <div
+        style={{
+          display: 'flex',
+          width: 100,
+          height: 100,
+          overflow: 'hidden',
+          clipPath: 'circle(40px)',
+        }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            display: 'flex',
+            width: 100,
+            height: 100,
+            overflow: 'hidden',
+          }}
+        >
+          <div style={{ width: 100, height: 100, background: 'red' }} />
+        </div>
+      </div>,
+      { width: 100, height: 100, fonts }
+    )
+    const chained = [
+      ...svg.matchAll(/<clipPath id="([^"]+)" clip-path="url\(#([^)]+)\)"/g),
+    ]
+    expect(chained.length).toBeGreaterThan(0)
+    let used = 0
+    for (const [, id, parent] of chained) {
+      const uses = [
+        ...svg.matchAll(
+          new RegExp(`<[a-z]+[^>]*clip-path="url\\(#${id}\\)"`, 'g')
+        ),
+      ]
+      used += uses.length
+      for (const use of uses) {
+        expect(svg.slice(0, use.index)).toMatch(
+          new RegExp(`<g clip-path="url\\(#${parent}\\)">$`)
+        )
+      }
+    }
+    expect(used).toBeGreaterThan(0)
+    expect(await toImage(svg, 100)).toMatchImageSnapshot()
+  })
 })
