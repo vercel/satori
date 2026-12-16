@@ -138,7 +138,7 @@ The image made of characters: code, terminals, developers, raw data. On a gradie
   ```jsx
   { fontSize: 760, color: 'transparent', backgroundImage: 'linear-gradient(160deg, #000 20%, #ccc 90%)', backgroundClip: 'text', filter: "--satori-ascii(11px ' .:-=+*#%@' #1B2A6B)" }
   ```
-- **Watch:** the ramp is light to dark and only uses the built-in characters (space and `` .,:;'`-_~=+*^!|/\<>[]il1o0xX?#%&$8BMW@█ ``). Cells of 8–14px; smaller turns to texture. Dark areas take the most characters: on a dark card, the element's light parts are empty, so draw the gradient from black (dense) to white (empty). Keep real type for the message.
+- **Watch:** the characters are drawn in the element's font, so set a monospaced `fontFamily` on the filtered element for the terminal look. The ramp is light to dark; written dense to sparse (`'@%#*+=-:. '`) it's light on dark, for a dark card. Add `color` instead of an ink to keep each cell's color: `--satori-ascii(10px color)`. Cells of 8–14px; smaller turns to texture. Keep real type for the message.
 
 ## 10. Dither
 
@@ -151,7 +151,7 @@ One-bit tone: pixels of ink or none, in a Bayer pattern. Reproduction, early scr
   filter: '--satori-dither(3px #111111)'
   ```
   2px is fine tone; 4–6px is coarse and graphic. A linear gradient dithered across the sheet makes a field that fades from solid ink to paper. For a photo, `grayscale(1) contrast(1.2)` first.
-- **Watch:** ink only where the element is dark; transparent areas count as paper. Like ASCII, it needs tone: a solid shape dithers to solid ink, so give the shape a gradient (a sphere is `radial-gradient(circle at 35% 35%, #fff, #000)`). The result is one color, so put a second ink in flat shapes, not in the dither.
+- **Watch:** for a color card, `--satori-dither(3px color)` keeps its colors and adds the pattern (`color 2` for eight harsh colors). With an ink: ink only where the element is dark; transparent areas count as paper. Like ASCII, it needs tone: a solid shape dithers to solid ink, so give the shape a gradient (a sphere is `radial-gradient(circle at 35% 35%, #fff, #000)`). The result is one color, so put a second ink in flat shapes, not in the dither.
 
 ## 11. Glitch
 
