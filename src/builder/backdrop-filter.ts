@@ -826,20 +826,25 @@ function buildSatoriPrimitives(
       // Lighten and darken take the exact maximum and minimum of opaque
       // images, but join alphas like `over`, which would build up through
       // translucent areas. So each rectangle's result is split into its
-      // colors, made opaque, and its alpha as an opaque grey; each is
-      // combined on its own, and the colors are put back under the alpha.
+      // premultiplied colors, laid over opaque black, and its alpha as an
+      // opaque grey; each is combined on its own, as feMorphology does per
+      // premultiplied channel, and the two are put back together exactly:
+      // the colors less a black of the joined alpha's complement.
       const mode = filter.type === 'dilate' ? 'lighten' : 'darken'
-      let primitives = ''
+      let primitives = buildXMLString('feFlood', {
+        'flood-color': '#000',
+        result: n('black'),
+      })
       let colors = ''
       let alpha = ''
       rects.forEach((rect, i) => {
         const brush = n(`brush${i}`)
         primitives +=
           morphology(rect, brush) +
-          buildXMLString('feColorMatrix', {
+          buildXMLString('feComposite', {
             in: brush,
-            type: 'matrix',
-            values: '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1',
+            in2: n('black'),
+            operator: 'over',
             result: n(`colors${i}`),
           }) +
           buildXMLString('feColorMatrix', {
@@ -869,13 +874,15 @@ function buildSatoriPrimitives(
         buildXMLString('feColorMatrix', {
           in: alpha,
           type: 'matrix',
-          values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0',
-          result: n('mask'),
+          values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0 0 0 1',
+          result: n('clear'),
         }) +
         buildXMLString('feComposite', {
           in: colors,
-          in2: n('mask'),
-          operator: 'in',
+          in2: n('clear'),
+          operator: 'arithmetic',
+          k2: 1,
+          k3: -1,
           result,
         })
       )

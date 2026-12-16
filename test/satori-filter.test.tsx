@@ -188,6 +188,38 @@ describe('Satori filter functions', () => {
     expect(await center('--satori-dilate(3px)')).toEqual(plain)
   })
 
+  it('should join the premultiplied colors of translucent shapes in erosion and dilation', async () => {
+    // Half-transparent red beside opaque dark red, read as premultiplied
+    // pixels. Per premultiplied channel, like feMorphology: dilation reaches
+    // 0.5 red into the dark red, not 1, and erosion leaves 0.4 red under 0.5
+    // alpha in the translucent red, not 0.2.
+    const pixel = async (filter: string, x: number) => {
+      const svg = await satori(
+        <div style={{ display: 'flex', width: 40, height: 20, filter }}>
+          <div
+            style={{
+              width: 20,
+              height: 20,
+              background: 'rgba(255, 0, 0, 0.5)',
+            }}
+          />
+          <div
+            style={{ width: 20, height: 20, background: 'rgb(102, 0, 0)' }}
+          />
+        </div>,
+        { width: 40, height: 20, fonts }
+      )
+      const pixels = new Resvg(svg).render().pixels
+      return [...pixels.slice((10 * 40 + x) * 4, (10 * 40 + x) * 4 + 4)]
+    }
+    const dilated = await pixel('--satori-dilate(3px)', 18)
+    expect(dilated[0]).toBeCloseTo(128, -1)
+    expect(dilated[3]).toBe(255)
+    const eroded = await pixel('--satori-erode(3px)', 21)
+    expect(eroded[0]).toBeCloseTo(102, -1)
+    expect(eroded[3]).toBeCloseTo(128, -1)
+  })
+
   it('should place gradients of filters on the transformed element', async () => {
     // The vignette spans the element where the transform moves it.
     const svg = await satori(
