@@ -766,6 +766,12 @@ const LiveSatori = withLive(function ({
               </a>
             </div>
             <div className='control'>
+              <label>Spec</label>
+              <a href='/spec' target='_blank' rel='noreferrer'>
+                CSS Extensions ↗
+              </a>
+            </div>
+            <div className='control'>
               <label>Satori Version</label>
               <a
                 href='https://github.com/vercel/satori'
