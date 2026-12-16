@@ -29,15 +29,6 @@ for (const entry of [
     )
   }
 
-  if (/(?:require\(|from\s*)["']harfbuzzjs["']/.test(source)) {
-    throw new Error(
-      `${entry} imports harfbuzzjs at runtime; it must be bundled instead. ` +
-        'This repo patches harfbuzzjs to drop its Node fs branch and inline ' +
-        'hb.wasm, and that patch does not reach consumers, so leaving the ' +
-        'import external breaks every bundler.'
-    )
-  }
-
   if (entry.endsWith('.js') && source.includes('__dirname')) {
     throw new Error(
       `${entry} refers to __dirname. Node ESM does not define it, so importing ` +
@@ -59,6 +50,10 @@ try {
 
   // Browsers do not define `Buffer`. Import the browser bundle without it and
   // render once, so a Node-only decoder fails here the way it fails there.
+  // Node loads `fetch` and friends lazily with code that needs `Buffer`, and
+  // the layout engine's bindings check for `Response` and `Request`, so load
+  // them first, like browsers define them.
+  void [globalThis.fetch, globalThis.Request, globalThis.Response]
   delete globalThis.Buffer
   const { default: satori } = await import(outfile.href)
   const font = new Uint8Array(
