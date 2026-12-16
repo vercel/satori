@@ -45,8 +45,11 @@ export function parsePath(data: string): Segment[] {
   const n = () => Number(tokens[i++])
 
   while (i < tokens.length) {
+    const from = i
     if (/[a-z]/i.test(tokens[i])) command = tokens[i++]
-    else if (!command) break
+    // Numbers that follow no command, or a closepath, which takes none, are
+    // an error, where browsers stop.
+    else if (!command || command === 'z' || command === 'Z') break
     else if (command === 'm') command = 'l'
     else if (command === 'M') command = 'L'
     const lower = command.toLowerCase()
@@ -126,6 +129,8 @@ export function parsePath(data: string): Segment[] {
     }
     control = nextControl
     previous = command
+    // Every step reads a token, so the loop ends.
+    if (i === from) break
   }
   return segments
 }
@@ -281,16 +286,54 @@ function splitCubic(p0: Point, c1: Point, c2: Point, p3: Point, t: number) {
   ]
 }
 
+const curveLength = (p0: Point, c1: Point, c2: Point, to: Point) =>
+  dist(p0, c1) + dist(c1, c2) + dist(c2, to)
+
 /**
  * The segments cut into pieces no longer than `step`, so that a nonlinear
  * mapping bends straight lines and keeps curves close: lines into lines,
- * curves into curves (quadratic curves are raised to cubic ones).
+ * curves into curves (quadratic curves are raised to cubic ones). At most
+ * about `maxPieces` pieces are made: longer paths get longer pieces.
  */
-export function subdivide(segments: Segment[], step: number): Segment[] {
+export function subdivide(
+  segments: Segment[],
+  step: number,
+  maxPieces = 100000
+): Segment[] {
+  // The length of each segment (its control polygon's, for curves), with
+  // lengths that aren't finite left as one piece.
+  const lengths: number[] = []
+  {
+    let current: Point = [0, 0]
+    let start: Point = [0, 0]
+    for (const s of segments) {
+      if (s.type === 'M') {
+        current = start = s.to
+        lengths.push(0)
+        continue
+      }
+      const to = s.type === 'Z' ? start : s.to
+      const length =
+        s.type === 'L' || s.type === 'Z'
+          ? dist(current, to)
+          : s.type === 'Q'
+          ? curveLength(
+              current,
+              lerp(current, s.c, 2 / 3),
+              lerp(to, s.c, 2 / 3),
+              to
+            )
+          : curveLength(current, s.c1, s.c2, to)
+      lengths.push(Number.isFinite(length) ? length : 0)
+      current = to
+    }
+  }
+  const total = lengths.reduce((sum, length) => sum + length, 0)
+  if (total / step > maxPieces) step = total / maxPieces
   const result: Segment[] = []
   let current: Point = [0, 0]
   let start: Point = [0, 0]
-  for (const s of segments) {
+  for (const [index, s] of segments.entries()) {
     if (s.type === 'M') {
       result.push(s)
       current = start = s.to
@@ -298,7 +341,7 @@ export function subdivide(segments: Segment[], step: number): Segment[] {
     }
     const to = s.type === 'Z' ? start : s.to
     if (s.type === 'L' || s.type === 'Z') {
-      const pieces = Math.max(1, Math.ceil(dist(current, to) / step))
+      const pieces = Math.max(1, Math.ceil(lengths[index] / step))
       for (let i = 1; i < pieces; i++)
         result.push({ type: 'L', to: lerp(current, to, i / pieces) })
       result.push(s.type === 'Z' ? { type: 'L', to } : s)
@@ -312,8 +355,7 @@ export function subdivide(segments: Segment[], step: number): Segment[] {
         c1 = s.c1
         c2 = s.c2
       }
-      const length = dist(current, c1) + dist(c1, c2) + dist(c2, to)
-      const pieces = Math.max(1, Math.ceil(length / step))
+      const pieces = Math.max(1, Math.ceil(lengths[index] / step))
       let p0 = current
       let rest = { c1, c2, to }
       for (let i = 0; i < pieces - 1; i++) {

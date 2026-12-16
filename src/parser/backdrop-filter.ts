@@ -135,6 +135,13 @@ export const SATORI_FILTER_FUNCTIONS = [
  * intensity, the 16 EGA colors, the ZX Spectrum's colors (normal and bright),
  * the 8 teletext colors and the PICO-8's 16.
  */
+/** The most levels of `--satori-posterize()`, those of 8-bit channels. */
+export const MAX_POSTERIZE_LEVELS = 256
+/** The most distinct colors of `--satori-palette()`. */
+export const MAX_PALETTE_COLORS = 64
+/** The most characters of the ramp of `--satori-ascii()`. */
+export const MAX_ASCII_RAMP = 64
+
 export const NAMED_PALETTES: Record<string, string[]> = {
   c64: [
     '#000000',
@@ -429,7 +436,12 @@ function parseSatoriFilter(
       if (!(levels >= 2)) {
         throw new Error(`Invalid \`${fn}\` levels in \`${property}\`.`)
       }
-      return { type: 'posterize', levels }
+      // More levels than 8-bit channels have look the same, and would only
+      // grow the transfer tables.
+      return {
+        type: 'posterize',
+        levels: Math.min(levels, MAX_POSTERIZE_LEVELS),
+      }
     }
     case 'threshold':
       return {
@@ -474,6 +486,9 @@ function parseSatoriFilter(
       // Colors and palette names, separated by commas, then `dither` with an
       // optional cell size.
       const colors: [number, number, number][] = []
+      // Repeated colors, such as those two palettes share, count once.
+      const seen = new Set<string>()
+      let listed = 0
       let dither = 0
       const items = splitEffects(argument, ',')
         .map((item) => item.trim())
@@ -498,11 +513,20 @@ function parseSatoriFilter(
                 `Invalid color \`${word}\` in \`${fn}\` for \`${property}\`.`
               )
             }
+            listed++
+            const key = parsed.join(',')
+            if (seen.has(key)) continue
+            seen.add(key)
             colors.push(parsed)
+            if (colors.length > MAX_PALETTE_COLORS) {
+              throw new Error(
+                `\`${fn}\` takes at most ${MAX_PALETTE_COLORS} colors in \`${property}\`.`
+              )
+            }
           }
         }
       }
-      if (colors.length < 2) {
+      if (listed < 2) {
         throw new Error(
           `\`${fn}\` needs a palette name or at least two colors in \`${property}\`.`
         )
@@ -581,6 +605,11 @@ function parseSatoriFilter(
         else rest.push(part)
       }
       const unknown = [...ramp].filter((char) => !(char in ASCII_GLYPHS))
+      if (ramp.length > MAX_ASCII_RAMP) {
+        throw new Error(
+          `\`${fn}\` takes a ramp of at most ${MAX_ASCII_RAMP} characters in \`${property}\`.`
+        )
+      }
       if (ramp.length < 2 || unknown.length || rest.length > 1) {
         throw new Error(
           `Invalid \`${fn}\` value in \`${property}\`: the ramp needs two or more of the characters ${JSON.stringify(

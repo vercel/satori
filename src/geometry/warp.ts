@@ -357,6 +357,9 @@ export function warpSVG(
   }
   // Pieces short enough to bend smoothly, relative to the box.
   const step = Math.min(8, Math.max(1.5, Math.min(box.width, box.height) / 48))
+  // A budget of pieces for the whole element, so huge shapes get longer
+  // pieces rather than taking unbounded time and memory.
+  let budget = 500000
 
   const visit = (nodes: XMLNode[], matrix: Matrix) => {
     for (let i = 0; i < nodes.length; i++) {
@@ -399,8 +402,10 @@ export function warpSVG(
           Math.sqrt(Math.abs(own[0] * own[3] - own[1] * own[2])) || 1
         const segments = subdivide(
           mapPoints(parsePath(d), (p) => applyMatrix(own, p)),
-          step * scale
+          step * scale,
+          Math.min(100000, Math.max(256, budget))
         )
+        budget -= segments.length
         const attributes = { ...node.attributes }
         for (const key of GEOMETRY) delete attributes[key]
         delete attributes.transform

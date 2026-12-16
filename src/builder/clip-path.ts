@@ -58,6 +58,22 @@ export function buildClipPath(
   return ''
 }
 
+// Elements that only define what other elements reference, and draw nothing.
+const DEFINITIONS = new Set([
+  'defs',
+  'clipPath',
+  'mask',
+  'filter',
+  'linearGradient',
+  'radialGradient',
+  'pattern',
+  'marker',
+  'symbol',
+])
+
+/** The most groups `nestClipChains()` wraps elements in. */
+const MAX_CLIP_WRAPPERS = 20000
+
 /**
  * The clip of an element inside clipping ancestors is chained to theirs with
  * `clip-path` on its `<clipPath>`. librsvg ignores `clip-path` there (and on
@@ -78,49 +94,89 @@ export function nestClipChains(svg: string): string {
   }
   if (!parent.size) return svg
 
+  const chains = new Map<string, string[]>()
   const ancestors = (id: string) => {
-    const chain: string[] = []
-    for (let p = parent.get(id); p && !chain.includes(p); p = parent.get(p)) {
-      chain.push(p)
+    let chain = chains.get(id)
+    if (!chain) {
+      chain = []
+      const seen = new Set<string>()
+      for (let p = parent.get(id); p && !seen.has(p); p = parent.get(p)) {
+        seen.add(p)
+        chain.push(p)
+      }
+      chains.set(id, chain)
     }
     return chain
   }
 
+  // Shapes side by side under the same chain, like the rects and spans of an
+  // element, share one set of wrappers, with the definitions between them,
+  // which draw nothing, left inside as they are. Past a budget of wrappers,
+  // elements keep the chain alone, which only librsvg doesn't follow.
+  let budget = MAX_CLIP_WRAPPERS
   let out = ''
   let last = 0
   let inClip = 0
-  const closers: string[] = []
+  // Inside definitions kept in a shared wrapper, nothing is wrapped.
+  let kept = 0
+  const closers: { close: string; kept: boolean }[] = []
+  let shared: { key: string; close: string } | undefined
+  const flush = () => {
+    if (shared) out += shared.close
+    shared = undefined
+  }
   const tag = /<(\/?)([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g
   for (let m = tag.exec(svg); m; m = tag.exec(svg)) {
     const [whole, end, name, attrs, selfClosing] = m
-    out += svg.slice(last, m.index)
+    const gap = svg.slice(last, m.index)
+    if (gap.trim() && !kept) flush()
+    out += gap
     last = m.index + whole.length
     if (end) {
       if (name === 'clipPath') inClip--
-      out += whole + (closers.pop() ?? '')
+      const closer = closers.pop()
+      if (closer?.kept) kept--
+      else if (!kept) flush()
+      out += whole + (closer?.close ?? '')
       continue
     }
-    let open = ''
-    let close = ''
+    if (kept || (shared && DEFINITIONS.has(name))) {
+      out += whole
+      if (!selfClosing) {
+        if (name === 'clipPath') inClip++
+        kept++
+        closers.push({ close: '', kept: true })
+      }
+      continue
+    }
     const used =
       !inClip &&
       name !== 'clipPath' &&
       !/\stransform="/.test(attrs) &&
       /\sclip-path="url\(#([^)"]+)\)"/.exec(attrs)?.[1]
-    if (used) {
-      const chain = ancestors(used)
-      for (let i = chain.length - 1; i >= 0; i--) {
-        open += `<g clip-path="url(#${chain[i]})">`
-      }
-      close = '</g>'.repeat(chain.length)
+    let chain = used ? ancestors(used) : []
+    const key = chain.join(' ')
+    if (selfClosing && chain.length && shared?.key === key) {
+      out += whole
+      continue
     }
+    flush()
+    if (chain.length > budget) chain = []
+    budget -= chain.length
+    let open = ''
+    for (let i = chain.length - 1; i >= 0; i--) {
+      open += `<g clip-path="url(#${chain[i]})">`
+    }
+    const close = '</g>'.repeat(chain.length)
     if (selfClosing) {
-      out += open + whole + close
+      out += open + whole
+      if (chain.length) shared = { key, close }
     } else {
       if (name === 'clipPath') inClip++
       out += open + whole
-      closers.push(close)
+      closers.push({ close, kept: false })
     }
   }
+  flush()
   return out + svg.slice(last)
 }

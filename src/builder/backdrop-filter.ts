@@ -103,6 +103,15 @@ export function backdropFilter({
 
 const BACKDROP = 'data-satori-backdrop'
 const RESOLVED = 'data-satori-backdrop-region'
+// What a resolved backdrop costs to draw, in backdrops, while resolving.
+const COST = 'data-satori-backdrop-cost'
+
+/** The most backdrops of an image. */
+const MAX_BACKDROPS = 64
+/** The most backdrops that drawing one backdrop draws, itself included. */
+const MAX_BACKDROP_COST = 64
+/** The most elements that the backdrops of an image draw again in all. */
+const MAX_BACKDROP_USES = 20000
 
 // Elements that only define what other elements reference, and draw nothing.
 const DEFINITIONS = new Set([
@@ -142,9 +151,12 @@ export function resolveBackdrops(
   image?: { width: number; height: number }
 ) {
   if (!svg.includes(BACKDROP)) return svg
-  const marker = new RegExp(`<g ${BACKDROP}="([^"]*)"([^>]*?)(?:/>|></g>)`)
+  const marker = new RegExp(`<g ${BACKDROP}="([^"]*)"([^>]*?)(?:/>|></g>)`, 'g')
   const resolvedRegion = new RegExp(`\\s${RESOLVED}="([^"]*)"`)
+  const costs = new RegExp(`\\s${COST}="(\\d+)"`, 'g')
   let count = 0
+  let resolvedCount = 0
+  let totalUses = 0
   let match: RegExpExecArray | null
   while ((match = marker.exec(svg))) {
     const [text, region, attributes] = match
@@ -154,18 +166,36 @@ export function resolveBackdrops(
       return a0 < x1 && a1 > x0 && b0 < y1 && b1 > y0
     }
 
-    if (image && !(x0 < image.width && x1 > 0 && y0 < image.height && y1 > 0)) {
+    if (
+      (image && !(x0 < image.width && x1 > 0 && y0 < image.height && y1 > 0)) ||
+      resolvedCount >= MAX_BACKDROPS
+    ) {
       svg = svg.slice(0, match.index) + svg.slice(match.index + text.length)
+      marker.lastIndex = match.index
       continue
     }
 
-    // Elements that need an `id`, by position.
+    // Elements that need an `id`, by position. Each backdrop drawn again
+    // draws the backdrops it reads again too, so what an element costs to
+    // draw is counted, and elements that would take a backdrop over the
+    // budget are left out of it.
     const ids: [number, string][] = []
     let uses = ''
+    let cost = 1
     for (const element of getElementsBehind(svg, match.index)) {
       if (DEFINITIONS.has(element.name)) continue
       const resolved = resolvedRegion.exec(element.attributes)
       if (resolved && !overlaps(resolved[1])) continue
+      let elementCost = 0
+      for (const [, n] of svg
+        .slice(element.start, element.end)
+        .matchAll(costs)) {
+        elementCost += Number(n)
+      }
+      if (cost + elementCost > MAX_BACKDROP_COST) continue
+      if (totalUses >= MAX_BACKDROP_USES) break
+      cost += elementCost
+      totalUses++
       let id = /\sid="([^"]*)"/.exec(element.attributes)?.[1]
       if (!id) {
         id = `satori_bd-${count++}`
@@ -173,17 +203,19 @@ export function resolveBackdrops(
       }
       uses += `<use href="#${id}"/>`
     }
+    resolvedCount++
     // From the last one, so that the positions of the others don't move.
     let head = svg.slice(0, match.index)
     for (const [position, id] of ids.reverse()) {
       head = head.slice(0, position) + ` id="${id}"` + head.slice(position)
     }
-    svg =
-      head +
-      (uses ? `<g ${RESOLVED}="${region}"${attributes}>${uses}</g>` : '') +
-      svg.slice(match.index + text.length)
+    const group = uses
+      ? `<g ${RESOLVED}="${region}" ${COST}="${cost}"${attributes}>${uses}</g>`
+      : ''
+    svg = head + group + svg.slice(match.index + text.length)
+    marker.lastIndex = head.length + group.length
   }
-  return svg
+  return svg.replace(costs, '')
 }
 
 function isBackdropRoot(attributes: string) {
@@ -224,16 +256,24 @@ function getElementsBehind(svg: string, end: number) {
     }
   }
 
-  const elements: { name: string; attributes: string; nameEnd: number }[] = []
+  const elements: {
+    name: string
+    attributes: string
+    nameEnd: number
+    start: number
+    end: number
+  }[] = []
   for (let i = root; i < open.length; i++) {
     const start = i < 0 ? 0 : open[i].contentStart
     const stop = i + 1 < open.length ? open[i + 1].start : end
     let depth = 0
     tags.lastIndex = start
     while ((tag = tags.exec(svg)) && tag.index < stop) {
-      const [, closing, name, attributes, selfClosing] = tag
+      const [whole, closing, name, attributes, selfClosing] = tag
+      const tagEnd = tag.index + whole.length
       if (closing) {
         depth--
+        if (depth === 0) elements[elements.length - 1].end = tagEnd
         continue
       }
       if (depth === 0) {
@@ -241,6 +281,8 @@ function getElementsBehind(svg: string, end: number) {
           name,
           attributes,
           nameEnd: tag.index + 1 + name.length,
+          start: tag.index,
+          end: tagEnd,
         })
       }
       if (!selfClosing) depth++
@@ -1143,8 +1185,9 @@ function buildSatoriPrimitives(
           result: n('dark'),
         })
       const layers: string[] = []
+      // A character repeated in the ramp, to widen its band, is one layer.
       chars.forEach((char, i) => {
-        if (!ASCII_GLYPHS[char].length) return
+        if (!ASCII_GLYPHS[char].length || chars.indexOf(char) !== i) return
         const glyphs = pattern(
           'g',
           width,
@@ -1158,7 +1201,7 @@ function buildSatoriPrimitives(
             { in: n('dark'), result: n(`band${i}`) },
             buildXMLString('feFuncA', {
               type: 'discrete',
-              tableValues: chars.map((_, j) => (j === i ? 1 : 0)).join(' '),
+              tableValues: chars.map((c) => (c === char ? 1 : 0)).join(' '),
             })
           ) +
           regionImage(glyphs, region, n(`field${i}`)) +

@@ -132,4 +132,50 @@ describe('element()', () => {
       )
     ).rejects.toThrow('#nothing')
   })
+
+  it('should not write ids with quotes or brackets into the markup', async () => {
+    const id = 'a"onload="alert(1)"<b>&c'.replace(/[()]/g, '')
+    const svg = await satori(
+      <div style={{ display: 'flex', width: 100, height: 100 }}>
+        <div
+          id={id}
+          style={{ display: 'flex', width: 20, height: 20, background: 'red' }}
+        />
+        <div
+          style={{
+            width: 60,
+            height: 60,
+            backgroundImage: `element(#${id})`,
+          }}
+        />
+      </div>,
+      { width: 100, height: 100, fonts }
+    )
+    expect(svg).not.toMatch(/onload\s*=/)
+    expect(svg).not.toContain('<b>')
+    expect(svg).not.toContain('data-satori-element')
+    const group = /<g id="(satori_el-[^"]+)"/.exec(svg)?.[1]
+    expect(group).toMatch(/^satori_el-[\w-]+$/)
+    expect(svg).toContain(`href="#${group}"`)
+  })
+
+  it('should keep ids apart that differ only in escaped characters', async () => {
+    const svg = await satori(
+      <div style={{ display: 'flex', width: 100, height: 100 }}>
+        <div id='a.b' style={{ width: 10, height: 10, background: 'red' }} />
+        <div id='a_b' style={{ width: 10, height: 10, background: 'blue' }} />
+        <div
+          style={{ width: 40, height: 40, backgroundImage: 'element(#a.b)' }}
+        />
+        <div
+          style={{ width: 40, height: 40, backgroundImage: 'element(#a_b)' }}
+        />
+      </div>,
+      { width: 100, height: 100, fonts }
+    )
+    const groups = [...svg.matchAll(/<g id="(satori_el-[^"]+)"/g)].map(
+      (m) => m[1]
+    )
+    expect(new Set(groups).size).toBe(2)
+  })
 })

@@ -27,9 +27,16 @@ export function getElementReference(image: string) {
   return ELEMENT.exec(image.trim())?.[1]
 }
 
-/** The `id` of the group of a referenced element. */
+/**
+ * The `id` of the group of a referenced element: the id with every character
+ * other than letters, digits and `-` escaped as `_<hex>_`, so distinct ids
+ * stay distinct and none can close the attribute.
+ */
 export function getElementGroupId(id: string) {
-  return `satori_el-${id.replace(/[^\w-]/g, '_')}`
+  return `satori_el-${id.replace(
+    /[^a-zA-Z0-9-]/gu,
+    (char) => `_${char.codePointAt(0).toString(16)}_`
+  )}`
 }
 
 const PLACEHOLDER = 'data-satori-element'
@@ -39,9 +46,11 @@ const PLACEHOLDER = 'data-satori-element'
  * the size of the image.
  */
 export function buildElementUse(id: string, scaleX: number, scaleY: number) {
-  return `<use href="#${getElementGroupId(
-    id
-  )}" ${PLACEHOLDER}="${id}" data-satori-scale="${scaleX} ${scaleY}"/>`
+  // Only the escaped id is written, which has no quotes or brackets.
+  const group = getElementGroupId(id)
+  return `<use href="#${group}" ${PLACEHOLDER}="${group}" data-satori-scale="${Number(
+    scaleX
+  )} ${Number(scaleY)}"/>`
 }
 
 /** Moves the copies of elements to the origin of their tiles. */
@@ -50,10 +59,14 @@ export function resolveElementReferences(
   references: ElementReferences
 ) {
   if (!svg.includes(PLACEHOLDER)) return svg
+  const positions = new Map<string, [number, number]>()
+  for (const [id, position] of references.positions) {
+    positions.set(getElementGroupId(id), position)
+  }
   return svg.replace(
     new RegExp(`${PLACEHOLDER}="([^"]*)" data-satori-scale="([^"]*)"`, 'g'),
-    (_, id: string, scale: string) => {
-      const [x, y] = references.positions.get(id) || [0, 0]
+    (_, group: string, scale: string) => {
+      const [x, y] = positions.get(group) || [0, 0]
       const [sx, sy] = scale.split(' ').map(Number)
       return `transform="matrix(${sx},0,0,${sy},${-x * sx},${-y * sy})"`
     }

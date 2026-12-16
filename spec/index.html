@@ -227,7 +227,7 @@ filter: --satori-halftone(6px 15deg line #1b2a6b);</code></pre>
   <tr><th>Syntax</th><td><code>--satori-posterize( &lt;integer [2,∞]&gt;? )</code></td></tr>
   <tr><th>Defaults</th><td><code>4</code></td></tr>
 </table>
-<p>Reduces each color channel to the given number of evenly spaced levels, the flat tones of screen printing.</p>
+<p>Reduces each color channel to the given number of evenly spaced levels, the flat tones of screen printing. More than 256 levels, as many as 8-bit channels have, are treated as 256.</p>
 <div class="examples">
   <figure><img data-filter="--satori-posterize(3)" src="images/posterize.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-posterize(3)</code></figcaption></figure>
   <figure><img data-filter="--satori-posterize(2)" src="images/posterize-2.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-posterize(2)</code></figcaption></figure>
@@ -295,7 +295,7 @@ filter: --satori-halftone(6px 15deg line #1b2a6b);</code></pre>
   <tr><th>Defaults</th><td><code>10px " .:-=+*#%@" black</code></td></tr>
   <tr><th>Parameters</th><td>The width of a character cell (4/3 as tall); the ramp of characters, from light to dark; and the color of the characters.</td></tr>
 </table>
-<p>ASCII art: the element in cells, each drawn as the character of the ramp that matches its darkness, on transparent; transparent areas of the element count as paper. A space draws nothing. The characters are a built-in 5×7 pixel font, since filters can't use the document's fonts, so a ramp may only use these characters: space, <code>.,:;'`-_~=+*^!|/\&lt;&gt;[]il1o0xX?#%&amp;$8BMW@█</code>. Cell sizes are rounded to odd numbers of pixels; on a gradient, the result is the "ASCII gradient" of terminal art. A solid shape has one darkness, so it's drawn in one character; fill it with a gradient (on text, with <code>background-clip: text</code>) to use the whole ramp.</p>
+<p>ASCII art: the element in cells, each drawn as the character of the ramp that matches its darkness, on transparent; transparent areas of the element count as paper. A space draws nothing. The characters are a built-in 5×7 pixel font, since filters can't use the document's fonts, so a ramp may only use these characters, at most 64 of them: space, <code>.,:;'`-_~=+*^!|/\&lt;&gt;[]il1o0xX?#%&amp;$8BMW@█</code>. Cell sizes are rounded to odd numbers of pixels; on a gradient, the result is the "ASCII gradient" of terminal art. A solid shape has one darkness, so it's drawn in one character; fill it with a gradient (on text, with <code>background-clip: text</code>) to use the whole ramp.</p>
 <div class="examples">
   <figure><img data-filter="--satori-ascii(8px)" src="images/ascii.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-ascii(8px)</code></figcaption></figure>
   <figure><img data-filter="--satori-ascii(10px ' .:+#@' #1b2a6b)" src="images/ascii-ramp.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-ascii(10px " .:+#@" #1b2a6b)</code></figcaption></figure>
@@ -338,7 +338,7 @@ filter: --satori-halftone(6px 15deg line #1b2a6b);</code></pre>
   <tr><th>Syntax</th><td><code>--satori-palette( [ &lt;palette-name&gt; | &lt;color&gt; ]# [ dither &lt;length&gt;? ]? )</code><br><code>&lt;palette-name&gt; = c64 | game-boy | cga | ega | zx-spectrum | teletext | pico-8 | mono</code></td></tr>
   <tr><th>Defaults</th><td>no dithering; <code>2px</code> cells with <code>dither</code></td></tr>
 </table>
-<p>Snaps every color of the element to the nearest color of a fixed palette, like a machine that can only show those colors. The palette is a list of colors, the names of built-in palettes, or both, at least two colors in all. Nearness is measured as lightness and two color differences, with lightness counting more, so grays snap to grays rather than to pale colors. The element's alpha is kept.</p>
+<p>Snaps every color of the element to the nearest color of a fixed palette, like a machine that can only show those colors. The palette is a list of colors, the names of built-in palettes, or both, at least two and at most 64 distinct colors in all; a color listed twice, such as one that two palettes share, counts once. Nearness is measured as lightness and two color differences, with lightness counting more, so grays snap to grays rather than to pale colors. The element's alpha is kept.</p>
 <p>With <code>dither</code>, an 8×8 Bayer matrix of cells of the length offsets the colors before they're snapped, by about the distance between the palette's colors, so areas between two palette colors become a pattern of both, as on old screens. Cells are rounded like <code>--satori-dither()</code>'s, and aligned to the image's top left corner.</p>
 <p>The built-in palettes are the hardware's published colors:</p>
 <ul>

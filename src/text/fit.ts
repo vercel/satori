@@ -44,7 +44,8 @@ export function parseTextFit(value: unknown): TextFitValue | undefined {
     if (METHODS.has(word) && !sawMethod && !sawPercentage) {
       method = word as TextFitValue['method']
       sawMethod = true
-    } else if (/^\d*\.?\d+%$/.test(word) && !sawPercentage) {
+    } else if (!sawPercentage && /^(?:\d+(?:\.\d+)?|\.\d+)%$/.test(word)) {
+      // Each digit can match only one way, so the test takes linear time.
       sawPercentage = true
       // Only a limit in the direction of the mode applies.
       const percentage = parseFloat(word) / 100

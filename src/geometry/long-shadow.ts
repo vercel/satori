@@ -119,10 +119,49 @@ const contains = (polygon: Point[], [x, y]: Point) => {
  * in its holes under the nonzero fill rule, whatever way its font wound it.
  */
 function orient(polygons: Point[][]): Point[][] {
+  // Only contours whose bounds hold a point can contain it, so the bounds are
+  // put in a grid of cells about a contour's size, and each point is tested
+  // against the contours of its cell: text, with many small contours side by
+  // side, takes about linear time rather than testing every pair.
+  const bounds = polygons.map((polygon) => {
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+    for (const [x, y] of polygon) {
+      x0 = Math.min(x0, x)
+      y0 = Math.min(y0, y)
+      x1 = Math.max(x1, x)
+      y1 = Math.max(y1, y)
+    }
+    return [x0, y0, x1, y1]
+  })
+  const sizes = bounds
+    .map(([x0, y0, x1, y1]) => Math.max(x1 - x0, y1 - y0))
+    .sort((a, b) => a - b)
+  const cell = Math.max(sizes[sizes.length >> 1] || 0, 1e-6)
+  const grid = new Map<string, number[]>()
+  // Contours that would cover too many cells are tested for every point.
+  const large: number[] = []
+  bounds.forEach(([x0, y0, x1, y1], i) => {
+    const [cx0, cy0] = [Math.floor(x0 / cell), Math.floor(y0 / cell)]
+    const [cx1, cy1] = [Math.floor(x1 / cell), Math.floor(y1 / cell)]
+    if (!((cx1 - cx0 + 1) * (cy1 - cy0 + 1) <= 64)) return large.push(i)
+    for (let cx = cx0; cx <= cx1; cx++)
+      for (let cy = cy0; cy <= cy1; cy++) {
+        const key = `${cx},${cy}`
+        const list = grid.get(key)
+        if (list) list.push(i)
+        else grid.set(key, [i])
+      }
+  })
   return polygons.map((polygon, i) => {
+    const point = polygon[0]
+    const [x, y] = point
+    const nearby =
+      grid.get(`${Math.floor(x / cell)},${Math.floor(y / cell)}`) || []
     let depth = 0
-    for (let j = 0; j < polygons.length; j++) {
-      if (j !== i && contains(polygons[j], polygon[0])) depth++
+    for (const j of [...nearby, ...large]) {
+      const [x0, y0, x1, y1] = bounds[j]
+      if (j === i || x < x0 || x > x1 || y < y0 || y > y1) continue
+      if (contains(polygons[j], point)) depth++
     }
     const positive = signedArea(polygon) > 0
     return positive === (depth % 2 === 0) ? polygon : [...polygon].reverse()
@@ -171,7 +210,7 @@ export function buildLongShadows(
   shadows: LongShadow[],
   id: string
 ): string {
-  if (!outline.trim() || !shadows.length) return ''
+  if (!outline.trim() || !shadows.some((shadow) => shadow.length)) return ''
   const polygons = orient(flatten(parsePath(outline), 0.3))
   if (!polygons.length) return ''
   let result = ''
