@@ -2,6 +2,7 @@ import { it, describe, expect } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Resvg } from '@resvg/resvg-js'
+import Sharp from 'sharp'
 import { initFonts, toImage } from './utils.js'
 import satori from '../src/index.js'
 
@@ -160,6 +161,40 @@ describe('Satori filter functions', () => {
     const pixels = new Resvg(svg).render().pixels
     return [...pixels.slice((10 * 20 + 10) * 4, (10 * 20 + 10) * 4 + 4)]
   }
+
+  it('should dither translucent colors like opaque ones', async () => {
+    // Every pixel of a square, as straight (unpremultiplied) colors.
+    const pixels = async (background: string) => {
+      const svg = await satori(
+        <div
+          style={{
+            width: 16,
+            height: 16,
+            background,
+            filter: '--satori-dither(2px color 2)',
+          }}
+        />,
+        { width: 16, height: 16, fonts }
+      )
+      const { data } = await Sharp(Buffer.from(svg))
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true })
+      return data
+    }
+    const opaque = await pixels('rgb(229, 50, 43)')
+    const translucent = await pixels('rgba(229, 50, 43, 0.5)')
+    // The 16 × 16 square holds all 64 thresholds, and a channel within 8-bit
+    // rounding of one can snap either way, so one cell (4 pixels) may differ.
+    let differing = 0
+    for (let i = 0; i < opaque.length; i += 4) {
+      expect(Math.abs(translucent[i + 3] - 128)).toBeLessThanOrEqual(1)
+      if ([0, 1, 2].some((c) => translucent[i + c] !== opaque[i + c])) {
+        differing++
+      }
+    }
+    expect(differing).toBeLessThanOrEqual(4)
+  })
 
   it('should snap to palettes with repeated colors', async () => {
     expect(

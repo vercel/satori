@@ -1131,10 +1131,19 @@ function buildSatoriPrimitives(
         // Each color channel is snapped to one of `levels` steps after the
         // threshold t moves it: floor(c · (levels − 1) + t), in bins of
         // 1 / levels, so colors between two steps become a pattern of both.
+        // Arithmetic compositing works on premultiplied colors, so the
+        // colors are made opaque first (feColorMatrix works on straight
+        // ones), and the element's alpha is put back at the end.
         return (
           primitives +
-          buildXMLString('feComposite', {
+          buildXMLString('feColorMatrix', {
             in: source,
+            type: 'matrix',
+            values: '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1',
+            result: n('straight'),
+          }) +
+          buildXMLString('feComposite', {
+            in: n('straight'),
             in2: n('field'),
             operator: 'arithmetic',
             k2: round((levels - 1) / levels, 6),
