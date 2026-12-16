@@ -13,7 +13,9 @@ import { join } from 'node:path'
 const args = process.argv.slice(2)
 const dirAt = args.indexOf('--dir')
 const dir = dirAt === -1 ? 'fonts' : args[dirAt + 1]
-const rest = args.filter((_, i) => dirAt === -1 || (i !== dirAt && i !== dirAt + 1))
+const rest = args.filter(
+  (_, i) => dirAt === -1 || (i !== dirAt && i !== dirAt + 1)
+)
 const [family, ...weightArgs] = rest
 if (!family) {
   console.error('usage: node font.mjs "Family Name" [weight ...] [--dir fonts]')
@@ -27,7 +29,9 @@ const entries = []
 for (const weight of weights) {
   // Without a browser user agent, Google Fonts serves static TrueType files.
   const css = await fetch(
-    `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family)}:wght@${weight}`
+    `https://fonts.googleapis.com/css2?family=${encodeURIComponent(
+      family
+    )}:wght@${weight}`
   )
   if (!css.ok) {
     console.error(`${family} ${weight}: not available (${css.status})`)

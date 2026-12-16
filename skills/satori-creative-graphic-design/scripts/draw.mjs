@@ -23,7 +23,8 @@ function pool(file) {
     const heading = line.match(/^## (.+)/)
     if (heading) family = heading[1].trim()
     const entry = line.match(/^(\d+)\. (.+)$/)
-    if (entry) entries.push({ n: Number(entry[1]), name: entry[2].trim(), family })
+    if (entry)
+      entries.push({ n: Number(entry[1]), name: entry[2].trim(), family })
   }
   return entries
 }
@@ -72,7 +73,9 @@ if (part && !parts[part]) {
 }
 const names = part ? [part] : Object.keys(parts)
 
-const draw = Object.fromEntries(names.map((name) => [name, pickSome(parts[name], HOW_MANY[name])]))
+const draw = Object.fromEntries(
+  names.map((name) => [name, pickSome(parts[name], HOW_MANY[name])])
+)
 
 if (args.includes('--json')) {
   console.log(JSON.stringify(draw, null, 2))
@@ -80,7 +83,9 @@ if (args.includes('--json')) {
   for (const name of names) {
     console.log(`${name}:`)
     for (const item of draw[name]) {
-      const spell = item.family.startsWith('Spells') ? ' → read its entry in spells.md' : ''
+      const spell = item.family.startsWith('Spells')
+        ? ' → read its entry in spells.md'
+        : ''
       console.log(`  ${item.n}. ${item.name}${spell}`)
     }
   }

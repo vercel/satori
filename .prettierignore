@@ -13,3 +13,5 @@ target/
 vendor/
 .turbo/
 test/fidelity/cases/
+spec/index.html
+playground/public/spec/
