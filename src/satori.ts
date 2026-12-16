@@ -255,7 +255,13 @@ export async function render(
   return svg({
     width: pass.root.layout.width,
     height: pass.root.layout.height,
-    content: nestClipChains(resolveBackdrops(content)),
+    content: nestClipChains(
+      resolveBackdrops(
+        content,
+        // Unless elements are drawn again elsewhere, by `element()`.
+        pass.paintBounds.unbounded ? undefined : pass.paintBounds
+      )
+    ),
   })
 
   /**

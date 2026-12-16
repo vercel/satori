@@ -152,6 +152,72 @@ describe('backdrop-filter', () => {
     expect(resvg.render().asPng()).toMatchImageSnapshot()
   })
 
+  it('should leave out backdrops that read nothing of the image', async () => {
+    // Transformed boxes aren't culled, but their backdrops off the image are
+    // left out: librsvg fails to render the image with their `feImage`.
+    const lens = (left: number) => (
+      <div
+        style={{
+          position: 'absolute',
+          left,
+          top: 10,
+          width: 100,
+          height: 100,
+          borderRadius: 50,
+          transform: 'rotate(10deg)',
+          backdropFilter: '--satori-lens(20px)',
+        }}
+      />
+    )
+    const svg = await satori(
+      <div
+        style={{
+          display: 'flex',
+          width: 200,
+          height: 120,
+          background: '#16161d',
+          fontSize: 80,
+          color: '#f2eee6',
+        }}
+      >
+        Ab
+        {lens(-300)}
+        {lens(50)}
+      </div>,
+      { width: 200, height: 120, fonts }
+    )
+    expect(svg.match(/data-satori-backdrop-region="/g)).toHaveLength(1)
+  })
+
+  it('should not tile patterns thinner than a pixel at small sizes', async () => {
+    // librsvg draws nothing for a pattern whose tile is smaller than a pixel,
+    // e.g. the stripes of `dither()` and `pixelate()` drawn at half size.
+    const svg = await satori(
+      <div
+        style={{
+          display: 'flex',
+          width: 100,
+          height: 100,
+          backgroundImage: 'linear-gradient(to right, #000, #fff)',
+          filter: '--satori-dither(3px #000) --satori-pixelate(6px)',
+        }}
+      />,
+      { width: 100, height: 100, fonts }
+    )
+    const images = [...svg.matchAll(/data:image\/svg\+xml;utf8,([^"]*)/g)]
+      .map(([, data]) => decodeURIComponent(data))
+      .join('')
+    const tiles = [
+      ...images.matchAll(
+        /<pattern[^>]*\swidth="([\d.]+)"[^>]*\sheight="([\d.]+)"/g
+      ),
+    ]
+    expect(tiles.length).toBeGreaterThan(0)
+    for (const [, width, height] of tiles) {
+      expect(Math.min(+width, +height)).toBeGreaterThanOrEqual(3)
+    }
+  })
+
   it('compares all backdrop filter functions', async () => {
     const specimens = [
       {

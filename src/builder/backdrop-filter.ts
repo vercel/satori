@@ -132,8 +132,15 @@ const TAG = /<(\/?)([a-zA-Z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g
  * own transforms, so they're drawn in place, inside the same groups as the
  * backdrop. Earlier backdrops that don't overlap the region it reads are left
  * out, so that each doesn't draw all the others again.
+ *
+ * Backdrops that read nothing of the image, given its size, are left out:
+ * they draw nothing, and librsvg fails to render an image with a filter that
+ * has an `feImage` and a region entirely outside of it.
  */
-export function resolveBackdrops(svg: string) {
+export function resolveBackdrops(
+  svg: string,
+  image?: { width: number; height: number }
+) {
   if (!svg.includes(BACKDROP)) return svg
   const marker = new RegExp(`<g ${BACKDROP}="([^"]*)"([^>]*?)(?:/>|></g>)`)
   const resolvedRegion = new RegExp(`\\s${RESOLVED}="([^"]*)"`)
@@ -145,6 +152,11 @@ export function resolveBackdrops(svg: string) {
     const overlaps = (other: string) => {
       const [a0, b0, a1, b1] = other.split(' ').map(Number)
       return a0 < x1 && a1 > x0 && b0 < y1 && b1 > y0
+    }
+
+    if (image && !(x0 < image.width && x1 > 0 && y0 < image.height && y1 > 0)) {
+      svg = svg.slice(0, match.index) + svg.slice(match.index + text.length)
+      continue
     }
 
     // Elements that need an `id`, by position.
@@ -1436,18 +1448,25 @@ function stripes(
   color: (index: number) => string,
   region: FilterArea
 ) {
+  // Across the stripes, the tile is long: librsvg draws nothing for a
+  // pattern whose tile is smaller than a pixel, e.g. 1px drawn at half size.
+  const across = 64
   let rects = ''
   for (let i = 0; i < count; i++) {
     const at = i * size
     rects +=
       axis === 'x'
-        ? `<rect x="${at}" width="${size}" height="1" fill="${color(i)}"/>`
-        : `<rect y="${at}" width="1" height="${size}" fill="${color(i)}"/>`
+        ? `<rect x="${at}" width="${size}" height="${across}" fill="${color(
+            i
+          )}"/>`
+        : `<rect y="${at}" width="${across}" height="${size}" fill="${color(
+            i
+          )}"/>`
   }
   return pattern(
     id,
-    axis === 'x' ? size * count : 1,
-    axis === 'y' ? size * count : 1,
+    axis === 'x' ? size * count : across,
+    axis === 'y' ? size * count : across,
     rects,
     region
   )
