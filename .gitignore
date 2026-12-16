@@ -15,6 +15,7 @@ coverage
 playground/public/yoga.wasm
 playground/tsconfig.tsbuildinfo
 playground/.webgl-libs
+playground/public/spec
 
 # Vendor files
 # yoga.wasm

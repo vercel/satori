@@ -24,6 +24,13 @@ import {
 } from './handler/stylesheet.js'
 import { cache, inflightRequests } from './handler/image.js'
 import { buildXMLString, segment, toLayoutScale } from './utils.js'
+import { resolveBackdrops } from './builder/backdrop-filter.js'
+import { nestClipChains } from './builder/clip-path.js'
+import { getVerticalSizes, type VerticalWriting } from './writing-mode.js'
+import {
+  resolveElementReferences,
+  type ElementReferences,
+} from './element-reference.js'
 import type { PaintBounds } from './culling.js'
 import {
   sizeStaticPositionPlaceholders,
@@ -199,8 +206,12 @@ export async function render(
   inflightRequests.clear()
 
   const containers: ContainerQueries = {}
+  const vertical: VerticalWriting = { elements: new Map() }
   let pass = await layOut()
-  if (containers.queried) {
+  // Vertical writing modes size elements by what the first pass measured.
+  vertical.sizes = getVerticalSizes(vertical)
+  vertical.elements.clear()
+  if (containers.queried || vertical.sizes) {
     // Container queries use the content box of containers.
     containers.sizes = new Map()
     for (const [index, node] of pass.containerNodes) {
@@ -221,10 +232,13 @@ export async function render(
     for (const error of errors) options.onStyleError?.(error)
   }
 
-  // What's entirely outside of the image isn't drawn.
+  // What's entirely outside of the image isn't drawn, unless `element()`
+  // draws elements again, which can be anywhere, e.g. off the image.
+  pass.paintBounds.unbounded = pass.elements.referenced.size > 0
   pass.paintBounds.width = pass.root.layout.width
   pass.paintBounds.height = pass.root.layout.height
   let content = (await pass.handler.next([0, 0])).value as string
+  content = resolveElementReferences(content, pass.elements)
   if (pass.canvas.background) {
     content =
       buildXMLString('rect', {
@@ -239,7 +253,13 @@ export async function render(
   return svg({
     width: pass.root.layout.width,
     height: pass.root.layout.height,
-    content,
+    content: nestClipChains(
+      resolveBackdrops(
+        content,
+        // Unless elements are drawn again elsewhere, by `element()`.
+        pass.paintBounds.unbounded ? undefined : pass.paintBounds
+      )
+    ),
   })
 
   /**
@@ -274,6 +294,11 @@ export async function render(
 
     const fixedElements: FixedElement[] = []
     const containerNodes = new Map<number, LayoutNode>()
+    const elements: ElementReferences = {
+      nodes: new Map(),
+      referenced: new Set(),
+      positions: new Map(),
+    }
     const paintBounds: PaintBounds = { width: 0, height: 0 }
     const canvas: { background?: string; pending?: boolean } = {}
     const handler = layout(tree, {
@@ -313,6 +338,9 @@ export async function render(
       floats: { found: false },
       formattingContext: 'root',
       containers: containerNodes,
+      vertical,
+      outlines: new Map(),
+      elements,
       computeLayout: (node, { width, height }) =>
         layoutEngine.computeLayout(node, {
           width,
@@ -395,7 +423,7 @@ export async function render(
       layoutEngine.computeLayout(root, layoutOptions)
     }
 
-    return { root, handler, containerNodes, paintBounds, canvas }
+    return { root, handler, containerNodes, paintBounds, canvas, elements }
   }
 }
 

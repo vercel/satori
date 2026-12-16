@@ -44,6 +44,7 @@ import parseTransform, {
 import { FontWeight, FontStyle } from '../font.js'
 import { MATH_FUNCTION, parseMath } from '../parser/math.js'
 import { isLonghandOf } from './shorthands.js'
+import { parseTextFit } from '../text/fit.js'
 import {
   extractCustomProperties,
   mergeVariables,
@@ -459,6 +460,13 @@ function handleSpecialCase(
 ) {
   if (name === 'inset') {
     return expandEdges(value, ['top', 'right', 'bottom', 'left'])
+  }
+
+  // `text-fit` is checked here so an invalid value is a style error, not one
+  // of the layout.
+  if (name === 'textFit') {
+    parseTextFit(value)
+    return { textFit: String(value).trim() }
   }
 
   // `normal` spacing is no extra spacing.
@@ -1182,7 +1190,7 @@ const CALC_LENGTHS = new Set([
 ])
 
 const VALID_IMAGE =
-  /^(none|url\(.*\)|(repeating-)?(linear|radial|conic)-gradient\(.*\))$/is
+  /^(none|url\(.*\)|element\(\s*#[^\s)]+\s*\)|(repeating-)?(linear|radial|conic)-gradient\(.*\))$/is
 
 export default function expand(
   style: Record<string, string | number> | undefined,

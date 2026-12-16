@@ -1,6 +1,16 @@
 import { SerializedStyle } from './expand.js'
 import { getLonghands } from './shorthands.js'
 
+/** Satori extensions (spec/index.html) that aren't inherited. */
+const NOT_INHERITED_EXTENSIONS = new Set([
+  '--satori-warp',
+  '--satori-text-path',
+  '--satori-text-path-start',
+  '--satori-text-path-side',
+  '--satori-text-path-corners',
+  '--satori-text-path-offset',
+])
+
 const list = new Set([
   'color',
   'font',
@@ -27,6 +37,7 @@ const list = new Set([
   'lineHeight',
   'textAlign',
   'textIndent',
+  'textFit',
   'textTransform',
   'textShadowOffset',
   'textShadowColor',
@@ -78,8 +89,13 @@ export function isInherited(prop: string) {
 export default function inheritable(style: SerializedStyle): SerializedStyle {
   const inheritedStyle: SerializedStyle = {}
   for (const prop in style) {
-    // CSS custom properties (--*) always inherit
-    if (list.has(prop) || prop.startsWith('--')) {
+    // CSS custom properties (--*) always inherit, except the Satori
+    // extensions that apply to an element as a whole, which would apply again
+    // to each descendant.
+    if (
+      list.has(prop) ||
+      (prop.startsWith('--') && !NOT_INHERITED_EXTENSIONS.has(prop))
+    ) {
       inheritedStyle[prop] = style[prop]
     }
   }

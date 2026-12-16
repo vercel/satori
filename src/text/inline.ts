@@ -52,8 +52,14 @@ import {
   resolveTextAlign,
 } from './processor.js'
 import { getFontFeatureSettings } from './font-features.js'
+import { getLineScales, parseTextFit, type FitLine } from './fit.js'
 import buildTextNodes from './index.js'
 import cssColorParse from 'parse-css-color'
+import {
+  LONG_SHADOW,
+  buildLongShadows,
+  parseLongShadow,
+} from '../geometry/long-shadow.js'
 
 export interface InlineEnv {
   font: FontLoader
@@ -168,6 +174,8 @@ interface Line {
   /** The distance of the baseline from the top. */
   baseline: number
   height: number
+  /** The scale of the font size with `text-fit`. */
+  scale: number
 }
 
 interface AtomicLayout {
@@ -361,6 +369,7 @@ export class Paragraph {
   private words: Word[] | null = null
   private lines: Line[] = []
   private runStates = new Map<TextRun, RunState>()
+  private scaledEngines = new Map<TextRun, Map<number, FontEngine>>()
   private atomicLayouts = new Map<AtomicInline, AtomicLayout>()
   private atomicWidth = NaN
   private finalized = false
@@ -411,13 +420,29 @@ export class Paragraph {
       .join('')
   }
 
-  private engine(style: SerializedStyle, locale?: Locale) {
+  private engine(style: SerializedStyle, locale?: Locale, scale = 1) {
     return this.env.font.getEngine(
-      style.fontSize as number,
+      (style.fontSize as number) * scale,
       style.lineHeight as any,
       style as any,
       locale
     )
+  }
+
+  /** The engine of a run at the scaled font size of a fitted line. */
+  private runEngine(run: TextRun, scale = 1) {
+    if (scale === 1) return this.runState(run).engine
+    let engines = this.scaledEngines.get(run)
+    if (!engines) {
+      engines = new Map()
+      this.scaledEngines.set(run, engines)
+    }
+    let engine = engines.get(scale)
+    if (!engine) {
+      engine = this.engine(run.style, run.locale, scale)
+      engines.set(scale, engine)
+    }
+    return engine
   }
 
   private runState(run: TextRun): RunState {
@@ -907,15 +932,23 @@ export class Paragraph {
 
     // Lays out the words of a line vertically, and moves below it.
     const finishLine = (current: Line) => {
-      let ascent = strutAscent
-      let descent = strutDescent
+      const layoutScale = toLayoutScale(this.env.pointScaleFactor)
+      let ascent =
+        current.scale === 1
+          ? strutAscent
+          : roundToLayout(strutAscent * current.scale, layoutScale)
+      let descent =
+        current.scale === 1
+          ? strutDescent
+          : roundToLayout(strutDescent * current.scale, layoutScale)
       // Atomic inlines aligned to the top or bottom of the line box.
       const lineAligned: { ascent: number; height: number; top: boolean }[] = []
       for (const word of current.words) {
         for (const segment of word.segments) {
           const { item } = segment
           if (item.kind === 'text' && segment.text) {
-            const { engine, shift } = this.runState(item.run)
+            const { shift } = this.runState(item.run)
+            const engine = this.runEngine(item.run, current.scale)
             const a = roundToLayout(
               engine.baseline(segment.text),
               toLayoutScale(this.env.pointScaleFactor)
@@ -965,6 +998,7 @@ export class Paragraph {
         available: width,
         baseline: 0,
         height: 0,
+        scale: 1,
       }
       lines.push(created)
       placeLine(created, top)
@@ -1022,6 +1056,27 @@ export class Paragraph {
     }
     if (line) finishLine(line)
 
+    // With `text-fit`, the lines are scaled to fill their line boxes after
+    // wrapping, and stacked again at their new heights. Like in browsers,
+    // lines beside floats aren't scaled.
+    const fit = parseTextFit(this.style.textFit)
+    if (
+      fit &&
+      !minContent &&
+      Number.isFinite(width) &&
+      width > 0 &&
+      !exclusions.length &&
+      lines.length
+    ) {
+      if (this.fitLines(fit, lines)) {
+        top = 0
+        for (const current of lines) {
+          current.top = top
+          finishLine(current)
+        }
+      }
+    }
+
     let maxWidth = 0
     lines.forEach((current, index) => {
       // Align the line.
@@ -1060,6 +1115,80 @@ export class Paragraph {
       width: Math.max(maxWidth, wrapped ? width : 0),
       height: top,
     }
+  }
+
+  /**
+   * Scales the text of each line with `text-fit`, and returns whether any
+   * line was scaled. Fixed letter and word spacing, tabs, the indent, the
+   * edges of inline boxes and atomic inlines aren't scaled.
+   */
+  private fitLines(
+    fit: NonNullable<ReturnType<typeof parseTextFit>>,
+    lines: Line[]
+  ) {
+    const spacingOf = (text: string, style: SerializedStyle) => {
+      let spacing = 0
+      for (const char of segmentText(text, 'grapheme')) {
+        spacing += (style.letterSpacing as number) || 0
+        if (char === ' ') spacing += (style.wordSpacing as number) || 0
+      }
+      return spacing
+    }
+    const fixedOf = (segment: Segment) => {
+      const { item } = segment
+      if (item.kind !== 'text' || !segment.text || segment.text[0] === '\t') {
+        return segment.width
+      }
+      return Math.min(segment.width, spacingOf(segment.text, item.run.style))
+    }
+    // The fixed part of the white space that hangs at the end of a word.
+    const trailingFixedOf = (word: Word) => {
+      if (!word.trailing) return 0
+      for (let k = word.segments.length - 1; k >= 0; k--) {
+        const { item, text = '' } = word.segments[k]
+        if (item.kind !== 'text') continue
+        const hanging = text.slice(text.trimEnd().length)
+        return Math.min(word.trailing, spacingOf(hanging, item.run.style))
+      }
+      return 0
+    }
+    const data: FitLine[] = lines.map((line, index) => {
+      let scalable = 0
+      for (const word of line.words) {
+        for (const segment of word.segments) {
+          scalable += segment.width - fixedOf(segment)
+        }
+      }
+      const lastWord = line.words[line.words.length - 1]
+      if (lastWord) scalable -= line.trailing - trailingFixedOf(lastWord)
+      return {
+        scalable: Math.max(0, scalable),
+        // A little less than the exact space, so rounding doesn't overflow.
+        remaining: line.available - (line.width - line.trailing) - 0.01,
+        forcedBreak: !!lines[index + 1]?.words[0]?.forceBreak,
+      }
+    })
+    const scales = getLineScales(fit, data)
+    if (scales.every((scale) => Math.abs(scale - 1) < 1e-6)) return false
+    lines.forEach((line, index) => {
+      const scale = scales[index]
+      line.scale = scale
+      if (scale === 1) return
+      line.width = 0
+      for (const word of line.words) {
+        const trailingFixed = trailingFixedOf(word)
+        word.width = 0
+        for (const segment of word.segments) {
+          const fixed = fixedOf(segment)
+          segment.width = fixed + (segment.width - fixed) * scale
+          word.width += segment.width
+        }
+        word.trailing = trailingFixed + (word.trailing - trailingFixed) * scale
+        line.width += word.width
+      }
+      line.trailing = line.words[line.words.length - 1]?.trailing ?? 0
+    })
+    return true
   }
 
   /** The vertical position of an atomic inline relative to the baseline. */
@@ -1151,7 +1280,7 @@ export class Paragraph {
     ) => {
       const start = fragmentStart.get(box)
       const { style } = box
-      const engine = this.engine(style)
+      const engine = this.engine(style, undefined, line.scale)
       const ascent = engine.ascent(STRUT)
       const descent = engine.descent(STRUT)
       const shift = this.boxShift(box)
@@ -1291,7 +1420,7 @@ export class Paragraph {
     if (!pieces?.length || run.style.visibility === 'hidden') return ''
 
     const { style, inheritedStyle, id } = run
-    const { engine, isImage } = this.runState(run)
+    const { isImage } = this.runState(run)
     const { embedFont, debug, graphemeImages } = this.env
     const hasImages = !!graphemeImages && Object.keys(graphemeImages).length > 0
     const [dx, dy] = relativeOffset(run.boxes, this.node.layout.width)
@@ -1375,6 +1504,12 @@ export class Paragraph {
     }
 
     for (const piece of merged) {
+      // Lines fitted with `text-fit` are drawn at their scaled font size.
+      const scale = this.lines[piece.line]?.scale ?? 1
+      const engine = this.runEngine(run, scale)
+      const pieceFontSize = fontSize * scale
+      const pieceStyle =
+        scale === 1 ? style : { ...style, fontSize: pieceFontSize }
       const baseline = top + piece.baseline
       const ascender = engine.baseline(piece.text)
       const glyphTop = baseline - ascender
@@ -1404,9 +1539,9 @@ export class Paragraph {
 
       for (const part of parts) {
         const partWidth = isImage(part)
-          ? fontSize
+          ? pieceFontSize
           : engine.measure(part, {
-              fontSize,
+              fontSize: pieceFontSize,
               letterSpacing,
               wordSpacing,
               fontFeatureSettings,
@@ -1428,7 +1563,7 @@ export class Paragraph {
                 debug,
                 shape: false,
               },
-              style as any
+              pieceStyle as any
             )
             elements += element
           }
@@ -1436,7 +1571,7 @@ export class Paragraph {
           const svg = engine.getSVG(
             part,
             {
-              fontSize,
+              fontSize: pieceFontSize,
               left: pieceX,
               top: snapToDevicePixels(baseline, this.env.pointScaleFactor),
               letterSpacing,
@@ -1508,6 +1643,22 @@ export class Paragraph {
             )
           : ''
         : ''
+    // `--satori-long-shadow`, a Satori extension, is cast by the glyph
+    // outlines, behind them.
+    const longShadowValue = style[LONG_SHADOW]
+    const longShadow =
+      longShadowValue && (path || boldPath)
+        ? buildLongShadows(
+            path + boldPath,
+            parseLongShadow(
+              String(longShadowValue),
+              fontSize,
+              style as Record<string, string | number>,
+              style.color as string
+            ),
+            id
+          )
+        : ''
     let result =
       buildXMLString(
         'g',
@@ -1515,7 +1666,9 @@ export class Paragraph {
           mask: maskId ? `url(#${maskId})` : undefined,
           'clip-path': clipPathId ? `url(#${clipPathId})` : undefined,
         },
-        shape
+        (longShadow
+          ? buildXMLString('g', { transform: matrix || undefined }, longShadow)
+          : '') + shape
       ) +
       elements +
       decorationShape

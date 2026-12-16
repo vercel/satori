@@ -46,6 +46,7 @@ import outline from './builder/outline.js'
 import {
   buildFilterPrimitive,
   getExpansion,
+  transformedBox,
 } from './builder/backdrop-filter.js'
 import type { BackdropFilter, URLFilter } from './parser/backdrop-filter.js'
 import { Locale, normalizeLocale } from './language.js'
@@ -71,6 +72,14 @@ import {
   type TransformState,
   default as buildTransform,
 } from './builder/transform.js'
+import { WARP, parseWarp, warpSVG } from './geometry/warp.js'
+import { LONG_SHADOW } from './geometry/long-shadow.js'
+import {
+  getElementGroupId,
+  getElementReference,
+  type ElementReferences,
+} from './element-reference.js'
+import { VERTICAL_PROP, type VerticalWriting } from './writing-mode.js'
 import {
   getFixedElementPosition,
   insertFixedNode,
@@ -212,6 +221,15 @@ export interface LayoutContext {
   blockParagraph?: boolean
   /** The nodes of query containers, by their `CONTAINER_PROP`. */
   containers?: Map<number, LayoutNode>
+  /** The glyph outlines of elements with an `id`, for `outline()` of
+   * `--satori-text-path`, as they're drawn. */
+  outlines?: Map<string, string>
+  /** The `id` of the element the text is in. */
+  elementId?: string
+  /** The elements with a vertical `writing-mode`, see `writing-mode.ts`. */
+  vertical?: VerticalWriting
+  /** Elements with an `id`, for `element()`, see `element-reference.ts`. */
+  elements?: ElementReferences
 }
 
 export interface SatoriNode {
@@ -423,6 +441,133 @@ export default async function* layout(
       type === 'html' && !hasColor && !computedStyle.backgroundImage
   }
 
+  // `element(#id)` in backgrounds and masks draws the element with that id.
+  const elements = context.elements
+  if (elements) {
+    if (typeof props?.id === 'string') elements.nodes.set(props.id, node)
+    let refers = false
+    for (const layers of [
+      computedStyle.backgroundImage,
+      computedStyle.maskImage,
+    ]) {
+      if (!Array.isArray(layers)) continue
+      for (const layer of layers as { image?: string }[]) {
+        const reference = layer?.image && getElementReference(layer.image)
+        if (reference) {
+          elements.referenced.add(reference)
+          refers = true
+        }
+      }
+    }
+    if (refers) {
+      computedStyle._elements = newInheritableStyle._elements =
+        elements as unknown as string
+    }
+  }
+
+  // `--satori-long-shadow` is cast by the glyphs of the element and of its
+  // descendants, which inherit it, and by the element's own box where it's
+  // set, like `text-shadow` and `box-shadow`.
+  if (
+    computedStyle[LONG_SHADOW] &&
+    computedStyle[LONG_SHADOW] !== inheritedStyle[LONG_SHADOW]
+  ) {
+    computedStyle._boxLongShadow = computedStyle[LONG_SHADOW]
+  }
+
+  // A vertical `writing-mode`: the content is laid out horizontally in a box
+  // of its own, turned by 90°, and the element takes the turned size, from
+  // the first pass, where it's auto.
+  const writingMode = computedStyle.writingMode as string | undefined
+  if (
+    writingMode &&
+    /^(vertical|sideways)-(rl|lr)$/.test(writingMode) &&
+    context.vertical &&
+    children !== undefined &&
+    children !== null
+  ) {
+    const sizes = context.vertical.sizes?.get(id)
+    const autoWidth = !style?.width || style.width === 'auto'
+    const autoHeight = !style?.height || style.height === 'auto'
+    // A height in px is known now, so the content wraps in it in the first
+    // pass too, and the element gets the right width.
+    const num = (v: unknown) => (typeof v === 'number' ? v : 0)
+    const knownInlineSize =
+      typeof computedStyle.height === 'number'
+        ? computedStyle.height -
+          (computedStyle.boxSizing === 'border-box'
+            ? num(computedStyle.paddingTop) +
+              num(computedStyle.paddingBottom) +
+              num(computedStyle.borderTopWidth) +
+              num(computedStyle.borderBottomWidth)
+            : 0)
+        : undefined
+    if (sizes) {
+      if (autoWidth) node.style.width = sizes.width
+      if (autoHeight) node.style.height = sizes.height
+    }
+    if (computedStyle.position === 'static' || !computedStyle.position) {
+      computedStyle.position = 'relative'
+    }
+    const container: Record<string, unknown> = {}
+    for (const prop of [
+      'display',
+      'flexDirection',
+      'flexWrap',
+      'alignItems',
+      'alignContent',
+      'justifyContent',
+      'gap',
+      'rowGap',
+      'columnGap',
+    ]) {
+      if (style?.[prop] !== undefined) container[prop] = style[prop]
+    }
+    const inner = {
+      type: 'div',
+      key: null,
+      props: {
+        [VERTICAL_PROP]: id,
+        style: {
+          display: 'flex',
+          ...container,
+          // The content is horizontal, in the turned box.
+          writingMode: 'horizontal-tb',
+          position: 'absolute',
+          // At the content box.
+          left:
+            typeof computedStyle.paddingLeft === 'number'
+              ? computedStyle.paddingLeft
+              : 0,
+          top:
+            typeof computedStyle.paddingTop === 'number'
+              ? computedStyle.paddingTop
+              : 0,
+          // The inline size is the element's height.
+          width: knownInlineSize ?? sizes?.inlineSize ?? 'max-content',
+          transformOrigin: '0 0',
+          // `sideways-lr` reads from the bottom up; the others from the top
+          // down, with the lines from the right.
+          transform:
+            writingMode === 'sideways-lr'
+              ? 'rotate(-90deg) translateX(-100%)'
+              : 'rotate(90deg) translateY(-100%)',
+        },
+        children,
+      },
+    }
+    children = inner as unknown as typeof children
+    context.vertical.elements.set(id, {
+      node,
+      autoWidth,
+      autoHeight,
+    })
+  }
+  if (props?.[VERTICAL_PROP] !== undefined && context.vertical) {
+    const outer = context.vertical.elements.get(props[VERTICAL_PROP])
+    if (outer) outer.inner = node
+  }
+
   // For the `ch` unit of descendants and of later properties, in the font of
   // the element.
   const chRatio = font.getChRatio(computedStyle as any)
@@ -569,9 +714,15 @@ export default async function* layout(
       ? computedStyle.perspective
       : undefined
 
+  // `--satori-warp` deforms the element and its descendants like a transform.
+  const hasWarp =
+    !!computedStyle[WARP] && String(computedStyle[WARP]).trim() !== 'none'
+
   // These properties make the element the containing block of its fixed
-  // descendants.
+  // descendants, and a stacking context, which keeps its positioned
+  // descendants in what it draws.
   const isFixedContainingBlock =
+    hasWarp ||
     computedStyle.transformStyle === 'preserve-3d' ||
     perspective !== undefined ||
     (computedStyle.transform !== inheritedStyle.transform &&
@@ -602,11 +753,11 @@ export default async function* layout(
       inheritedStyle.transform as unknown as TransformList
   }
 
-  // Transformed elements, and their descendants, can be drawn elsewhere than
-  // their boxes, so they're always drawn, even when their boxes are outside of
-  // the image. Filters can draw outside of what they filter, e.g. with
-  // `drop-shadow()`, so they're checked with a margin.
-  if (!isInheritingTransform) newInheritableStyle._alwaysDrawn = 1
+  // Transformed and warped elements, and their descendants, can be drawn
+  // elsewhere than their boxes, so they're always drawn, even when their boxes
+  // are outside of the image. Filters can draw outside of what they filter,
+  // e.g. with `drop-shadow()`, so they're checked with a margin.
+  if (!isInheritingTransform || hasWarp) newInheritableStyle._alwaysDrawn = 1
   const filterExtent = getFilterExtent(
     computedStyle._filters as unknown as
       | (BackdropFilter | URLFilter)[]
@@ -632,6 +783,31 @@ export default async function* layout(
 
   if (computedStyle.maskImage) {
     newInheritableStyle._inheritedMaskId = `satori_mi-${id}`
+  }
+
+  // A filter or a warp applies to the element and its descendants first, and
+  // the `overflow`, `clip-path` and masks of its ancestors clip the result,
+  // e.g. a blur is cut sharply at the edge of an ancestor with
+  // `overflow: hidden`. So the element and its descendants are drawn without
+  // the ancestors' clip, and the clip is applied to the filtered group.
+  const hasFilterEffect =
+    !!(computedStyle._filters as unknown as unknown[] | undefined)?.length ||
+    hasWarp
+  const hoistedClip =
+    hasFilterEffect &&
+    (computedStyle._inheritedClipPathId || computedStyle._inheritedMaskId)
+      ? {
+          clipPathId: computedStyle._inheritedClipPathId as string | undefined,
+          maskId: computedStyle._inheritedMaskId as string | undefined,
+        }
+      : undefined
+  if (hoistedClip) {
+    computedStyle._inheritedClipPathId = undefined
+    computedStyle._inheritedMaskId = undefined
+    if (newInheritableStyle._inheritedClipPathId === hoistedClip.clipPathId)
+      newInheritableStyle._inheritedClipPathId = undefined
+    if (newInheritableStyle._inheritedMaskId === hoistedClip.maskId)
+      newInheritableStyle._inheritedMaskId = undefined
   }
 
   // Fixed descendants are clipped by their containing block, and by the
@@ -874,6 +1050,10 @@ export default async function* layout(
       inline: childInline,
       computeLayout: context.computeLayout,
       containers: context.containers,
+      outlines: context.outlines,
+      elementId: typeof props?.id === 'string' ? props.id : undefined,
+      vertical: context.vertical,
+      elements: context.elements,
     })
     if (canLoadAdditionalAssets) {
       segmentsMissingFont.push(...(((await iter.next()).value as any) || []))
@@ -1273,6 +1453,35 @@ export default async function* layout(
             )
           : childrenRenderResult + outlineResult)
 
+  // `--satori-warp`, a Satori extension, deforms what the element and its
+  // descendants draw, in the element's coordinates, before its filter.
+  const warpValue = computedStyle[WARP]
+  if (result && warpValue) {
+    const functions = parseWarp(
+      String(warpValue),
+      computedStyle.fontSize as number,
+      computedStyle as Record<string, string | number>
+    )
+    if (functions.length) {
+      const matrix = computedStyle.transform
+        ? buildTransform(
+            { left, top, width, height },
+            computedStyle.transform,
+            isInheritingTransform
+          )
+        : ''
+      const values = matrix?.match(/-?[\d.]+(?:e[-+]?\d+)?/g)?.map(Number)
+      result = warpSVG(
+        result,
+        functions,
+        { left, top, width, height },
+        values && values.length === 6
+          ? (values as [number, number, number, number, number, number])
+          : [1, 0, 0, 1, 0, 0]
+      )
+    }
+  }
+
   // The filter applies to the element and its descendants as a group, then
   // its own clip path clips the filtered result, e.g. the edges of a blur.
   // https://drafts.fxtf.org/filter-effects-1/#placement
@@ -1295,13 +1504,45 @@ export default async function* layout(
       const filterId = `satori_f-${id}${count ? `-${count}` : ''}`
       count++
       const expansion = getExpansion(functions)
+      const region = {
+        x: -expansion.left,
+        y: -expansion.top,
+        width:
+          (computedStyle._viewportWidth as number) +
+          expansion.left +
+          expansion.right,
+        height:
+          (computedStyle._viewportHeight as number) +
+          expansion.top +
+          expansion.bottom,
+      }
+      // Gradients of filter functions, e.g. vignettes, span the element's
+      // border box, where it's drawn: its transform is already applied to
+      // what's filtered.
+      const transformed = transformedBox(
+        { x: left, y: top, width, height },
+        computedStyle.transform
+          ? buildTransform(
+              { left, top, width, height },
+              computedStyle.transform,
+              isInheritingTransform
+            ) || undefined
+          : undefined
+      )
+      const elementBox = {
+        x: transformed.x,
+        y: transformed.y,
+        width: transformed.width,
+        height: transformed.height,
+      }
       const primitives = functions
         .map((filter, index) =>
           buildFilterPrimitive(
             filter,
             index ? `${filterId}-${index - 1}` : 'SourceGraphic',
             `${filterId}-${index}`,
-            false
+            false,
+            { region, box: elementBox }
           )
         )
         .join('')
@@ -1310,16 +1551,7 @@ export default async function* layout(
           'filter',
           {
             id: filterId,
-            x: -expansion.left,
-            y: -expansion.top,
-            width:
-              (computedStyle._viewportWidth as number) +
-              expansion.left +
-              expansion.right,
-            height:
-              (computedStyle._viewportHeight as number) +
-              expansion.top +
-              expansion.bottom,
+            ...region,
             filterUnits: 'userSpaceOnUse',
             'color-interpolation-filters': 'sRGB',
           },
@@ -1370,6 +1602,19 @@ export default async function* layout(
     }
   }
 
+  if (result && hoistedClip) {
+    result = buildXMLString(
+      'g',
+      {
+        'clip-path': hoistedClip.clipPathId
+          ? `url(#${hoistedClip.clipPathId})`
+          : undefined,
+        mask: hoistedClip.maskId ? `url(#${hoistedClip.maskId})` : undefined,
+      },
+      result
+    )
+  }
+
   if (result && transformState.projection && !isInheritingTransform) {
     result = context.projectPlane(result, {
       matrix: transformState.projection,
@@ -1401,6 +1646,16 @@ export default async function* layout(
       },
       result
     )
+  }
+
+  // An element that `element()` refers to is in a group that's drawn again.
+  if (
+    typeof props?.id === 'string' &&
+    context.elements?.referenced.has(props.id) &&
+    context.elements.nodes.get(props.id) === node
+  ) {
+    context.elements.positions.set(props.id, [left, top])
+    result = buildXMLString('g', { id: getElementGroupId(props.id) }, result)
   }
 
   if (plane) {

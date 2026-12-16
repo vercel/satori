@@ -4,9 +4,9 @@
   "license": "MPL-2.0",
   "packageManager": "pnpm@10.33.0+sha512.10568bb4a6afb58c9eb3630da90cc9516417abebd3fabbe6739f0ae795728da1491e9db5a544c76ad8eb7570f5c4bb3d6c637b2cb41bfdcdb47fa823c8649319",
   "scripts": {
-    "dev": "next",
+    "dev": "node scripts/copy-spec.mjs && next",
     "debug": "node --inspect node_modules/next/dist/bin/next",
-    "build": "node scripts/bundle-webgl-libs.mjs && next build",
+    "build": "node scripts/copy-spec.mjs && node scripts/bundle-webgl-libs.mjs && next build",
     "start": "next start"
   },
   "engines": {

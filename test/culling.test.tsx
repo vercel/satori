@@ -215,6 +215,100 @@ describe('Culling', () => {
     expect(svg).toContain('fill="red"')
   })
 
+  it('should draw long shadows of boxes that reach into the image', async () => {
+    await expectSameAsTaller(
+      page(
+        <div
+          style={{
+            position: 'absolute',
+            left: 10,
+            top: 130,
+            width: 30,
+            height: 30,
+            backgroundColor: 'white',
+            '--satori-long-shadow': '60px 270deg red',
+          }}
+        />
+      )
+    )
+  })
+
+  // As above, resvg doesn't draw filters of what's outside of the image.
+  it('should draw what Satori filters and warps move into the image', async () => {
+    const element = page(
+      <>
+        <div
+          style={{
+            position: 'absolute',
+            left: 10,
+            top: 103,
+            width: 30,
+            height: 30,
+            backgroundColor: 'red',
+            filter: '--satori-dilate(6px)',
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            left: 50,
+            top: 103,
+            width: 30,
+            height: 30,
+            backgroundColor: 'green',
+            filter: 'blur(0 4px)',
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 40,
+            display: 'flex',
+            flexDirection: 'column',
+            width: 100,
+            height: 120,
+            '--satori-warp': 'arc(120deg)',
+          }}
+        >
+          <div style={{ height: 100 }} />
+          <div style={{ height: 20, backgroundColor: 'blue' }} />
+        </div>
+      </>
+    )
+    const svg = await satori(element, { width: WIDTH, height: HEIGHT, fonts })
+    expect(svg).toContain('fill="red"')
+    expect(svg).toContain('fill="green"')
+    expect(svg).toContain('fill="blue"')
+  })
+
+  it('should draw elements referenced by element() wherever they are', async () => {
+    const svg = await satori(
+      <div style={{ display: 'flex', width: WIDTH, height: HEIGHT }}>
+        <div
+          id='source'
+          style={{
+            position: 'absolute',
+            left: -300,
+            top: -300,
+            width: 10,
+            height: 10,
+            backgroundColor: 'green',
+          }}
+        />
+        <div
+          style={{
+            width: 50,
+            height: 50,
+            backgroundImage: 'element(#source)',
+          }}
+        />
+      </div>,
+      { width: WIDTH, height: HEIGHT, fonts }
+    )
+    expect(svg).toContain('fill="green"')
+  })
+
   it('should keep the clip paths of descendants', async () => {
     await expectSameAsTaller(
       page(

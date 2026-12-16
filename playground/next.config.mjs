@@ -7,6 +7,11 @@ const dirname = path.dirname(fileURLToPath(import.meta.url))
 const nextConfig = {
   outputFileTracingRoot: path.join(dirname, '..'),
   serverExternalPackages: ['@resvg/resvg-js'],
+  // The spec of the CSS extensions, copied into `public/spec/` by
+  // `scripts/copy-spec.mjs`.
+  async rewrites() {
+    return [{ source: '/spec', destination: '/spec/index.html' }]
+  },
   outputFileTracingIncludes: {
     // Prepared by `scripts/bundle-webgl-libs.mjs` and loaded at runtime.
     '/api/shader-card': ['./.webgl-libs/**/*', './public/geist-700-normal.ttf'],

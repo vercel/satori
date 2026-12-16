@@ -1,6 +1,11 @@
 import { buildXMLString, lengthToNumber } from '../utils.js'
 
 import { hasIntrinsicSize, resolveImageData } from '../handler/image.js'
+import {
+  buildElementUse,
+  getElementReference,
+  type ElementReferences,
+} from '../element-reference.js'
 import { buildLinearGradient } from './gradient/linear.js'
 import { buildRadialGradient } from './gradient/radial.js'
 import { buildConicGradient } from './gradient/conic.js'
@@ -186,14 +191,33 @@ export default async function backgroundImage(
   const isGradient = /^(repeating-)?(linear|radial|conic)-gradient\(/.test(
     image
   )
-  if (!isGradient && !image.startsWith('url(')) {
+  // `element(#id)`: the element's border box is the image, see
+  // `element-reference.ts`.
+  const referenceId = getElementReference(image)
+  const referenced = referenceId
+    ? (
+        inheritableStyle._elements as unknown as ElementReferences | undefined
+      )?.nodes.get(referenceId)
+    : undefined
+  if (referenceId && !referenced) {
+    throw new Error(
+      `\`element(#${referenceId})\` needs an element with that id in the image.`
+    )
+  }
+
+  if (!isGradient && !referenced && !image.startsWith('url(')) {
     return buildColorLayer(id, image, left, top, width, height)
   }
 
   let src: string | undefined
   let imageWidth = 0
   let imageHeight = 0
-  if (!isGradient) {
+  if (referenced) {
+    imageWidth = referenced.layout.width
+    imageHeight = referenced.layout.height
+    // Sized like an image with an intrinsic size.
+    src = 'element'
+  } else if (!isGradient) {
     ;[src, imageWidth, imageHeight] = await resolveImageData(image.slice(4, -1))
   }
 
@@ -205,7 +229,7 @@ export default async function backgroundImage(
     imageWidth,
     imageHeight,
     inheritableStyle,
-    !src || hasIntrinsicSize(src)
+    !src || !!referenced || hasIntrinsicSize(src)
   )
 
   // `round` scales images to repeat a whole number of times, keeping the
@@ -330,16 +354,45 @@ export default async function backgroundImage(
         width: tiles[0],
         height: tiles[1],
       },
-      buildXMLString('image', {
-        x: 0,
-        y: 0,
-        width: resolvedWidth,
-        height: resolvedHeight,
-        preserveAspectRatio: 'none',
-        href: src,
-      })
+      referenced && referenceId
+        ? buildElementImage(
+            `satori_bi${id}`,
+            buildElementUse(
+              referenceId,
+              imageWidth ? resolvedWidth / imageWidth : 1,
+              imageHeight ? resolvedHeight / imageHeight : 1
+            ),
+            from
+          )
+        : buildXMLString('image', {
+            x: 0,
+            y: 0,
+            width: resolvedWidth,
+            height: resolvedHeight,
+            preserveAspectRatio: 'none',
+            href: src,
+          })
     ),
   ]
+}
+
+/**
+ * An element as an image. As a mask, like other images, its alpha masks:
+ * SVG masks use luminance, so it's drawn in white with its alpha.
+ */
+function buildElementImage(id: string, use: string, from: string) {
+  if (from !== 'mask') return use
+  const filterId = `${id}-alpha`
+  return (
+    buildXMLString(
+      'filter',
+      { id: filterId, 'color-interpolation-filters': 'sRGB' },
+      buildXMLString('feColorMatrix', {
+        type: 'matrix',
+        values: '0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0',
+      })
+    ) + buildXMLString('g', { filter: `url(#${filterId})` }, use)
+  )
 }
 
 /**

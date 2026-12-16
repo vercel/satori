@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Satori CSS Extensions</title>
+<style>
+  /* Geist Sans, Serif and Mono (SIL Open Font License), from the geist package. */
+  @font-face { font-family: "Geist"; src: url("https://cdn.jsdelivr.net/npm/geist@1.10.0/dist/fonts/geist-sans/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: "Geist Serif"; src: url("https://cdn.jsdelivr.net/npm/geist@1.10.0/dist/fonts/geist-serif/GeistSerifVF.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: "Geist Mono"; src: url("https://cdn.jsdelivr.net/npm/geist@1.10.0/dist/fonts/geist-mono/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  :root {
+    --bg: #fff; --text: #1f2328; --muted: #59636e; --line: #d1d9e0; --code-bg: #f6f8fa;
+    --accent: #0550ae; --note: #e8f1fb; --note-line: #0969da; --warn: #fff8c5; --warn-line: #9a6700;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d1117; --text: #e6edf3; --muted: #9198a1; --line: #3d444d; --code-bg: #151b23;
+      --accent: #4493f8; --note: #0c2d6b55; --note-line: #4493f8; --warn: #4b380055; --warn-line: #d29922;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  h1, h2, h3 { font-family: "Geist Serif", Georgia, serif; font-weight: 500; letter-spacing: -0.01em; }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 16px 96px; }
+  h1 { font-size: 40px; line-height: 1.15; margin: 0 0 6px; }
+  h2 { font-size: 27px; margin: 48px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 21px; margin: 32px 0 8px; }
+  h3 code { font-size: 17px; letter-spacing: 0; }
+  p, li { margin: 8px 0; }
+  a { color: var(--accent); }
+  code, pre { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: 12px 14px; border-radius: 6px; overflow-x: auto; line-height: 1.45; }
+  pre code { background: none; padding: 0; }
+  .subtitle { color: var(--muted); margin: 0 0 24px; }
+  nav ol { padding-left: 20px; }
+  table.def { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 15px; }
+  table.def th, table.def td { text-align: left; vertical-align: top; padding: 6px 10px; border: 1px solid var(--line); }
+  table.def th { width: 150px; font-weight: 600; background: var(--code-bg); }
+  .note, .warning { padding: 10px 14px; margin: 16px 0; border-left: 4px solid; border-radius: 0 6px 6px 0; }
+  .note { background: var(--note); border-color: var(--note-line); }
+  .warning { background: var(--warn); border-color: var(--warn-line); }
+  .note::before { content: "Note: "; font-weight: 600; }
+  .warning::before { content: "Planned, not implemented: "; font-weight: 600; }
+  dfn { font-style: normal; font-weight: 600; }
+  .status { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); vertical-align: middle; margin-left: 6px; }
+  .status.implemented { color: #1a7f37; border-color: #1a7f37; }
+  .examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin: 16px 0; }
+  .examples figure { margin: 0; }
+  .examples img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+  .examples figcaption { margin-top: 6px; font-size: 13px; color: var(--muted); }
+  .examples figcaption code { font-size: 12px; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Satori CSS Extensions</h1>
+<p class="subtitle">Editor's draft · properties and functions that Satori supports beyond CSS</p>
+
+<h2 id="abstract">Abstract</h2>
+<p>Satori renders HTML and CSS to SVG. Because its output is SVG, it can draw effects that SVG supports and CSS doesn't express, such as print grain, halftone screens, gradient maps and motion blur. Because it draws text as glyph outlines and boxes as paths, it can also change their geometry, for long shadows, warps and text on a path. This document specifies those extensions: their syntax, their meaning, and how Satori draws them.</p>
+<p>Everything not listed here follows the CSS specifications. This document is the reference for the extensions; when the implementation and this document disagree, one of them has a bug.</p>
+
+<nav>
+<h2 id="contents">Contents</h2>
+<ol>
+  <li><a href="#conventions">Conventions</a></li>
+  <li><a href="#filter-functions">Filter functions</a>
+    <ol>
+      <li><a href="#blur">Two-radius <code>blur()</code></a></li>
+      <li><a href="#noise"><code>--satori-noise()</code></a></li>
+      <li><a href="#motion-blur"><code>--satori-motion-blur()</code></a></li>
+      <li><a href="#gradient-map"><code>--satori-gradient-map()</code></a></li>
+      <li><a href="#halftone"><code>--satori-halftone()</code></a></li>
+      <li><a href="#chromatic-aberration"><code>--satori-chromatic-aberration()</code></a></li>
+      <li><a href="#erode-dilate"><code>--satori-erode()</code> and <code>--satori-dilate()</code></a></li>
+      <li><a href="#posterize"><code>--satori-posterize()</code></a></li>
+      <li><a href="#threshold"><code>--satori-threshold()</code></a></li>
+      <li><a href="#misregister"><code>--satori-misregister()</code></a></li>
+      <li><a href="#roughen"><code>--satori-roughen()</code></a></li>
+      <li><a href="#pixelate"><code>--satori-pixelate()</code></a></li>
+      <li><a href="#dither"><code>--satori-dither()</code></a></li>
+      <li><a href="#ascii"><code>--satori-ascii()</code></a></li>
+      <li><a href="#vignette"><code>--satori-vignette()</code></a></li>
+      <li><a href="#glitch"><code>--satori-glitch()</code></a></li>
+      <li><a href="#progressive-blur"><code>--satori-progressive-blur()</code></a></li>
+      <li><a href="#palette"><code>--satori-palette()</code></a></li>
+      <li><a href="#scanlines"><code>--satori-scanlines()</code></a></li>
+      <li><a href="#glow"><code>--satori-glow()</code></a></li>
+      <li><a href="#lens"><code>--satori-lens()</code></a></li>
+    </ol>
+  </li>
+  <li><a href="#long-shadow">Long shadows</a></li>
+  <li><a href="#warp">Warping</a></li>
+  <li><a href="#text-path">Text on a path</a></li>
+  <li><a href="#rendering">Rendering notes</a></li>
+  <li><a href="#planned">Planned extensions</a>
+    <ol>
+      <li><a href="#planned-type">Type</a></li>
+      <li><a href="#planned-composition">Composition</a></li>
+      <li><a href="#planned-filters">Filter functions</a></li>
+    </ol>
+  </li>
+</ol>
+</nav>
+
+<h2 id="conventions">1. Conventions</h2>
+<p>Every Satori extension is named with the prefix <code>--satori-</code>:</p>
+<ul>
+  <li>Functions are named like CSS custom functions, which are dashed identifiers, e.g. <code>filter: --satori-noise(0.3)</code>.</li>
+  <li>Properties are named like CSS custom properties, e.g. <code>--satori-extrude: 12px 135deg</code>. In a JSX style object they're written as quoted keys: <code>{ '--satori-extrude': '12px 135deg' }</code>.</li>
+</ul>
+<p>Since dashed identifiers are valid CSS, a stylesheet that uses the extensions stays valid, and browsers don't draw them. Extension properties are custom properties to a browser, so they have no effect there. Browsers that support CSS custom functions treat a declaration that calls an undefined function as invalid at computed-value time, so the property takes its initial value; other browsers drop the declaration. In neither case does an earlier declaration apply as a fallback. When the same markup also renders in a browser, put the extensions in a rule that only Satori sees, for example a class added only when rendering with Satori.</p>
+<p>Where an extension takes standard CSS values (lengths, angles, colors, numbers, percentages), they're parsed as in CSS, including <code>currentcolor</code> and units relative to the font size. The value definition syntax follows <a href="https://www.w3.org/TR/css-values-4/#value-defs">CSS Values and Units</a>.</p>
+<p>An extension with an invalid value throws an error naming the function and the property, as Satori does for invalid standard values.</p>
+
+<h2 id="filter-functions">2. Filter functions</h2>
+<p>These functions can be used anywhere a filter function can: in the <code>filter</code> and <code>backdrop-filter</code> properties, alone or in a list with standard functions and <code>url()</code> references, applied in order.</p>
+<pre><code>filter: blur(2px) --satori-chromatic-aberration(6px) --satori-noise(0.25);</code></pre>
+
+<p>Each example below applies the filter to the subject below: a photograph, bold type, a disc and a tonal strip. Only the paper behind it is left unfiltered, so it shows what a filter makes transparent. The images are drawn by Satori from the <code>filter</code> under them and rasterized by <a href="https://github.com/linebender/resvg">resvg</a>, which most Satori deployments use to make PNGs.</p>
+<div class="examples">
+  <figure><img data-filter="" src="images/subject.jpg" alt="" width="360" height="200"><figcaption><code>No filter</code></figcaption></figure>
+</div>
+<p class="note">Satori also supports the standard <code>filter: url(#id)</code>, referencing an SVG <code>&lt;filter&gt;</code> element in the document, so any filter graph SVG can express is available. The functions below are shortcuts for common graphs.</p>
+
+<h3 id="blur">2.1. Two-radius <code>blur()</code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>blur( [ &lt;length&gt; &lt;length&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>0</code>. With one radius, both axes use it, as in CSS.</td></tr>
+</table>
+<p>A second radius, a Satori extension, sets the vertical blur radius on its own, for a <dfn>directional blur</dfn>: <code>blur(8px 0)</code> blurs only horizontally. Negative radii are invalid.</p>
+<div class="examples">
+  <figure><img data-filter="blur(8px 0)" src="images/blur-horizontal.jpg" alt="" width="360" height="200"><figcaption><code>filter: blur(8px 0)</code></figcaption></figure>
+  <figure><img data-filter="blur(0 8px)" src="images/blur-vertical.jpg" alt="" width="360" height="200"><figcaption><code>filter: blur(0 8px)</code></figcaption></figure>
+</div>
+
+<h3 id="noise">2.2. <code><dfn data-function="noise">--satori-noise()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-noise( [ &lt;number&gt; | &lt;percentage&gt; ]? &lt;length&gt;? &lt;integer&gt;? )</code></td></tr>
+  <tr><th>Parameters</th><td>The <em>amount</em> of grain, from 0 to 1 (larger values are clamped to 1); the <em>size</em> of a grain, greater than 0; a <em>seed</em> for the noise pattern.</td></tr>
+  <tr><th>Defaults</th><td><code>--satori-noise(0.2 1px 0)</code></td></tr>
+</table>
+<p>Adds monochrome film or print grain: even, crisp grain of the given size is overlaid on the element where it's painted, and mixed in by the amount. The grain has no larger blotches, and its strength is the same at any size and resolution. The same seed gives the same grain, so images are deterministic. Transparent areas stay transparent.</p>
+<pre><code>filter: --satori-noise(0.35 1.5px 7);</code></pre>
+<div class="examples">
+  <figure><img data-filter="--satori-noise(0.35 1.5px 7)" src="images/noise.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-noise(0.35 1.5px 7)</code></figcaption></figure>
+  <figure><img data-filter="--satori-noise(0.8 2px 3)" src="images/noise-strong.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-noise(0.8 2px 3)</code></figcaption></figure>
+</div>
+
+<h3 id="motion-blur">2.3. <code><dfn data-function="motion-blur">--satori-motion-blur()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-motion-blur( &lt;length&gt; &lt;angle&gt;? )</code></td></tr>
+  <tr><th>Parameters</th><td>The <em>length</em> of the blur, and its <em>angle</em>: <code>0deg</code> is horizontal and angles turn clockwise.</td></tr>
+  <tr><th>Defaults</th><td><code>--satori-motion-blur(0 0deg)</code></td></tr>
+</table>
+<p>Blurs the element along a line of the given length centered on each point, as if it moved during the exposure. Unlike <code>blur()</code> with two radii, the line can be at any angle.</p>
+<p class="note">The two blurs have different shapes. <code>blur()</code> spreads each point as a bell curve, so edges fade out softly with no ends. A motion blur smears each point evenly along its line, so an edge becomes a ramp with distinct start and end points, and shapes keep a faint outline at both ends of the streak. Their spreads match when the length is about 3.5 times the blur radius: <code>--satori-motion-blur(28px 0deg)</code> spreads as far as <code>blur(8px 0)</code>.</p>
+<pre><code>filter: --satori-motion-blur(40px -41deg);</code></pre>
+<div class="examples">
+  <figure><img data-filter="--satori-motion-blur(30px 0deg)" src="images/motion-blur.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-motion-blur(30px 0deg)</code></figcaption></figure>
+  <figure><img data-filter="--satori-motion-blur(40px -41deg)" src="images/motion-blur-angle.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-motion-blur(40px -41deg)</code></figcaption></figure>
+</div>
+
+<h3 id="gradient-map">2.4. <code><dfn data-function="gradient-map">--satori-gradient-map()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-gradient-map( &lt;color&gt;#{2,} )</code></td></tr>
+  <tr><th>Parameters</th><td>Two or more colors, from the darkest tones to the lightest.</td></tr>
+</table>
+<p>Maps the lightness of every pixel to a gradient through the colors, evenly spaced from black to white. With two colors this is a <dfn>duotone</dfn>. Alpha is kept.</p>
+<pre><code>filter: --satori-gradient-map(#111a4a, #f2a7b4);          /* duotone */
+filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4); /* three-tone */</code></pre>
+<div class="examples">
+  <figure><img data-filter="--satori-gradient-map(#111a4a, #f2a7b4)" src="images/gradient-map-duotone.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-gradient-map(#111a4a, #f2a7b4)</code></figcaption></figure>
+  <figure><img data-filter="--satori-gradient-map(#1b0a3a, #e5322b, #fff3c4)" src="images/gradient-map-three.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-gradient-map(#1b0a3a, #e5322b, #fff3c4)</code></figcaption></figure>
+</div>
+
+<h3 id="halftone">2.5. <code><dfn data-function="halftone">--satori-halftone()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-halftone( [ &lt;length&gt; &lt;angle&gt;? ]? &amp;&amp; &lt;color&gt;? &amp;&amp; [ dot | line ]? )</code></td></tr>
+  <tr><th>Parameters</th><td>The <em>cell</em>, the distance from one dot or line to the next, greater than 0; the <em>angle</em> of the screen, turning clockwise; the ink <em>color</em>; and the <em>shape</em> of the screen.</td></tr>
+  <tr><th>Defaults</th><td><code>--satori-halftone(6px 45deg black dot)</code>; with <code>line</code>, the angle defaults to <code>0deg</code></td></tr>
+</table>
+<p>Turns the element into a <dfn>halftone screen</dfn>: ink in dots or lines of the color on a regular screen, covering as much of each cell as the element is dark there, and transparent between, so whatever is behind the element shows as the paper. Darkness is one minus the luminance; transparent areas of the element count as paper.</p>
+<p>With <code>dot</code>, the screen is a square grid of dots. They start as small round dots in the light tones, grow until they touch corner to corner in a checkerboard at 50%, and leave round holes that close up in the dark tones, like the round dots of a printed screen. With <code>line</code>, the screen is parallel lines along the angle (<code>0deg</code> is horizontal), each as thick as the element is dark, for engraved and newsprint looks. The share of ink in a cell equals the element's darkness, so a gradient keeps its tone.</p>
+<p>The screen may have any angle, and keeps its exact angle and cell. Screens are aligned to the image's top left corner, not the element's, so elements screened alike share a screen. To print in several inks, screen each ink's layer at its own angle, such as <code>15deg</code>, <code>75deg</code>, <code>0deg</code> and <code>45deg</code>, and overprint them with <code>mix-blend-mode: multiply</code>.</p>
+<pre><code>filter: --satori-halftone(5px 45deg #111);
+filter: --satori-halftone(6px 15deg line #1b2a6b);</code></pre>
+<div class="examples">
+  <figure><img data-filter="--satori-halftone(5px 45deg #111)" src="images/halftone.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-halftone(5px 45deg #111)</code></figcaption></figure>
+  <figure><img data-filter="--satori-halftone(7px 0deg #e5322b)" src="images/halftone-square.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-halftone(7px 0deg #e5322b)</code></figcaption></figure>
+  <figure><img data-filter="--satori-halftone(4px 45deg #1b2a6b)" src="images/halftone-fine.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-halftone(4px 45deg #1b2a6b)</code></figcaption></figure>
+  <figure><img data-filter="--satori-halftone(7px 15deg #111)" src="images/halftone-angle.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-halftone(7px 15deg #111)</code></figcaption></figure>
+  <figure><img data-filter="--satori-halftone(5px 30deg line #1b2a6b)" src="images/halftone-line.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-halftone(5px 30deg line #1b2a6b)</code></figcaption></figure>
+</div>
+
+<h3 id="chromatic-aberration">2.6. <code><dfn data-function="chromatic-aberration">--satori-chromatic-aberration()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-chromatic-aberration( &lt;length&gt;? &lt;angle&gt;? )</code></td></tr>
+  <tr><th>Parameters</th><td>The <em>spread</em> between the color channels, and its <em>angle</em>.</td></tr>
+  <tr><th>Defaults</th><td><code>--satori-chromatic-aberration(4px 0deg)</code></td></tr>
+</table>
+<p>Shifts the red channel by the spread in one direction and the blue channel in the other, with green in place, then adds the channels back together. Edges get the color fringes of a lens. After a <code>blur()</code> it gives the look of an out-of-focus photograph.</p>
+<pre><code>filter: blur(30px) --satori-chromatic-aberration(24px);</code></pre>
+<div class="examples">
+  <figure><img data-filter="--satori-chromatic-aberration(4px)" data-paper src="images/chromatic-aberration.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-chromatic-aberration(4px)</code></figcaption></figure>
+  <figure><img data-filter="blur(10px) --satori-chromatic-aberration(10px)" data-paper src="images/chromatic-aberration-blur.jpg" alt="" width="360" height="200"><figcaption><code>filter: blur(10px) --satori-chromatic-aberration(10px)</code></figcaption></figure>
+</div>
+<p class="note">A filter doesn't see what's behind its element, so on a transparent element the fringes come out dark instead of colored. Give the element a background, as in the examples above.</p>
+
+<h3 id="erode-dilate">2.7. <code><dfn data-function="erode">--satori-erode()</dfn></code> and <code><dfn data-function="dilate">--satori-dilate()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-erode( &lt;length&gt;? )</code>, <code>--satori-dilate( &lt;length&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>1px</code></td></tr>
+</table>
+<p>Thin (erode) or thicken (dilate) everything the element paints by the radius, e.g. to make type heavier or lighter, or to build outlines with other filters. The brush is round, so corners and the joins of type round off evenly, and round shapes stay round.</p>
+<p class="note">Each channel, alpha and colors alike, takes the minimum (erode) or maximum (dilate) within the radius of each point. On a transparent element that thins or thickens the shapes, as in the examples. On an opaque element only the colors change, and dark areas spread with <code>--satori-erode()</code>.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-erode(1.5px)" src="images/erode.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-erode(1.5px)</code></figcaption></figure>
+  <figure><img data-filter="--satori-dilate(2px)" src="images/dilate.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-dilate(2px)</code></figcaption></figure>
+</div>
+
+<h3 id="posterize">2.8. <code><dfn data-function="posterize">--satori-posterize()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-posterize( &lt;integer [2,∞]&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>4</code></td></tr>
+</table>
+<p>Reduces each color channel to the given number of evenly spaced levels, the flat tones of screen printing. More than 256 levels, as many as 8-bit channels have, are treated as 256.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-posterize(3)" src="images/posterize.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-posterize(3)</code></figcaption></figure>
+  <figure><img data-filter="--satori-posterize(2)" src="images/posterize-2.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-posterize(2)</code></figcaption></figure>
+</div>
+
+<h3 id="threshold">2.9. <code><dfn data-function="threshold">--satori-threshold()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-threshold( [ &lt;number&gt; | &lt;percentage&gt; ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>0.5</code></td></tr>
+</table>
+<p>Makes every pixel black where its lightness is below the level and white elsewhere, the look of a photocopy. Combine it with <code>--satori-gradient-map()</code> to print in two other colors.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-threshold(0.5)" src="images/threshold.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-threshold(0.5)</code></figcaption></figure>
+  <figure><img data-filter="--satori-threshold(0.55) --satori-gradient-map(#1b2a6b, #f4e3c1)" src="images/threshold-colored.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-threshold(0.55) --satori-gradient-map(#1b2a6b, #f4e3c1)</code></figcaption></figure>
+</div>
+
+<h3 id="misregister">2.10. <code><dfn data-function="misregister">--satori-misregister()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-misregister( [ &lt;length&gt; &lt;angle&gt;? ]? &lt;color&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>4px 45deg #00aeef</code> (process cyan)</td></tr>
+</table>
+<p>A second printing plate that's slightly off: the element's shape, filled with the color, is drawn under it, offset by the length along the angle (<code>0deg</code> to the right, clockwise), and the element is multiplied over it. Where the two overlap the inks darken each other, and a sliver of the color shows along one side of every shape, as in risograph and screen printing.</p>
+<div class="examples">
+  <figure><img data-subject="planes" data-css="filter: --satori-misregister(9px 135deg #ff4f9a)" src="images/misregister.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-misregister(9px 135deg #ff4f9a)</code> on the boxes</figcaption></figure>
+  <figure><img data-filter="--satori-misregister(4px 30deg #f4c542)" src="images/misregister-photo.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-misregister(4px 30deg #f4c542)</code></figcaption></figure>
+</div>
+
+<h3 id="roughen">2.11. <code><dfn data-function="roughen">--satori-roughen()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-roughen( [ &lt;length&gt; &lt;length&gt;? &lt;integer&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>1px 3px 0</code></td></tr>
+  <tr><th>Parameters</th><td>How far edges move, about; the size of the roughness; and a seed for the noise.</td></tr>
+</table>
+<p>Pushes every edge in and out with noise, for the uneven edges of letterpress, ink bleed, cut paper and worn stamps. Flat areas stay flat; only edges and details move.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-roughen(1.5px 3px)" src="images/roughen.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-roughen(1.5px 3px)</code></figcaption></figure>
+  <figure><img data-filter="--satori-roughen(3px 12px 7)" src="images/roughen-coarse.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-roughen(3px 12px 7)</code></figcaption></figure>
+</div>
+
+<h3 id="pixelate">2.12. <code><dfn data-function="pixelate">--satori-pixelate()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-pixelate( [ &lt;length&gt; &lt;length&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>8px</code>, and the height is the width</td></tr>
+</table>
+<p>Blocks of the width and height, each filled with the color at its middle, like a low-resolution bitmap. Blocks are square unless a height is given: wide pixels, such as <code>8px 4px</code>, are those of old machines' color modes. Each size is rounded to a whole, odd number of pixels, so each block has a middle pixel. Blocks are aligned to the image's top left corner, not the element's, so elements pixelated alike share a grid. A block whose middle falls on a translucent pixel, such as an antialiased edge, is evenly translucent.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-pixelate(9px)" src="images/pixelate.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-pixelate(9px)</code></figcaption></figure>
+  <figure><img data-filter="--satori-pixelate(10px 5px)" src="images/pixelate-wide.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-pixelate(10px 5px)</code></figcaption></figure>
+</div>
+
+<h3 id="dither">2.13. <code><dfn data-function="dither">--satori-dither()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-dither( &lt;length&gt;? &lt;color&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>2px black</code></td></tr>
+</table>
+<p>Ordered dithering with an 8×8 Bayer matrix: pixels of the length in the color, wherever the element is darker than the matrix's threshold there, and transparent between, as on a one-bit screen. Transparent areas of the element count as paper. Pixels of 3px and more are rounded to an odd number of pixels and sample the element at their middle, so each is all ink or none. A solid dark shape dithers to solid ink: the pattern shows only where the element has tone, as on a gradient or a photograph.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-dither(2px #111)" src="images/dither.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-dither(2px #111)</code></figcaption></figure>
+  <figure><img data-filter="--satori-dither(5px #1b2a6b)" src="images/dither-coarse.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-dither(5px #1b2a6b)</code></figcaption></figure>
+</div>
+
+<h3 id="ascii">2.14. <code><dfn data-function="ascii">--satori-ascii()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-ascii( &lt;length&gt;? &lt;string&gt;? &lt;color&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>10px " .:-=+*#%@" black</code></td></tr>
+  <tr><th>Parameters</th><td>The width of a character cell (4/3 as tall); the ramp of characters, from light to dark; and the color of the characters.</td></tr>
+</table>
+<p>ASCII art: the element in cells, each drawn as the character of the ramp that matches its darkness, on transparent; transparent areas of the element count as paper. A space draws nothing. The characters are a built-in 5×7 pixel font, since filters can't use the document's fonts, so a ramp may only use these characters, at most 64 of them: space, <code>.,:;'`-_~=+*^!|/\&lt;&gt;[]il1o0xX?#%&amp;$8BMW@█</code>. Cell sizes are rounded to odd numbers of pixels; on a gradient, the result is the "ASCII gradient" of terminal art. A solid shape has one darkness, so it's drawn in one character; fill it with a gradient (on text, with <code>background-clip: text</code>) to use the whole ramp.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-ascii(8px)" src="images/ascii.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-ascii(8px)</code></figcaption></figure>
+  <figure><img data-filter="--satori-ascii(10px ' .:+#@' #1b2a6b)" src="images/ascii-ramp.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-ascii(10px " .:+#@" #1b2a6b)</code></figcaption></figure>
+</div>
+
+<h3 id="vignette">2.15. <code><dfn data-function="vignette">--satori-vignette()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-vignette( &lt;number&gt;? &lt;color&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>0.5 black</code></td></tr>
+</table>
+<p>Darkens the element towards its corners, multiplying it by a radial gradient from clear, inside the middle third, to the color at the amount, in the corners, like the falloff of an old lens. The gradient spans the element's border box; what the element draws outside it isn't darkened. With a sepia or a gradient map, grain and a little blur, it makes a photograph look old.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-vignette(0.8)" data-paper src="images/vignette.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-vignette(0.8)</code> on the paper too</figcaption></figure>
+  <figure><img data-filter="sepia(0.5) --satori-gradient-map(#2b1d14, #f1e2c2) --satori-vignette(0.6 #3a2210) --satori-noise(0.2 1px)" data-paper src="images/vintage.jpg" alt="" width="360" height="200"><figcaption><code>filter: sepia(0.5) --satori-gradient-map(#2b1d14, #f1e2c2) --satori-vignette(0.6 #3a2210) --satori-noise(0.2 1px)</code></figcaption></figure>
+</div>
+
+<h3 id="glitch">2.16. <code><dfn data-function="glitch">--satori-glitch()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-glitch( [ &lt;length&gt; &lt;length&gt;? &lt;integer&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>12px 8px 0</code></td></tr>
+  <tr><th>Parameters</th><td>How far bands move sideways, at most; about how tall a band is; and a seed.</td></tr>
+</table>
+<p>Cuts the element into horizontal bands and shifts some of them sideways, like a damaged video signal or a slipped scan. Most bands stay in place. The bands come from noise, so their exact pattern differs between renderers, as noise does; the seed picks another pattern.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-glitch(14px 6px 3)" src="images/glitch.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-glitch(14px 6px 3)</code></figcaption></figure>
+</div>
+
+<h3 id="progressive-blur">2.17. <code><dfn data-function="progressive-blur">--satori-progressive-blur()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-progressive-blur( [ &lt;length&gt; &lt;angle&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>8px 180deg</code></td></tr>
+</table>
+<p>A blur that grows from none to the radius across the element, in the direction of the angle, which is a <code>linear-gradient()</code> angle: <code>180deg</code> blurs more towards the bottom, <code>90deg</code> towards the right. Four blurs of growing radius are mixed along a gradient, so the blur grows smoothly. Like <code>blur()</code>, it reaches three times the radius beyond the element.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-progressive-blur(10px 90deg)" src="images/progressive-blur.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-progressive-blur(10px 90deg)</code></figcaption></figure>
+</div>
+
+<h3 id="palette">2.18. <code><dfn data-function="palette">--satori-palette()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-palette( [ &lt;palette-name&gt; | &lt;color&gt; ]# [ dither &lt;length&gt;? ]? )</code><br><code>&lt;palette-name&gt; = c64 | game-boy | cga | ega | zx-spectrum | teletext | pico-8 | mono</code></td></tr>
+  <tr><th>Defaults</th><td>no dithering; <code>2px</code> cells with <code>dither</code></td></tr>
+</table>
+<p>Snaps every color of the element to the nearest color of a fixed palette, like a machine that can only show those colors. The palette is a list of colors, the names of built-in palettes, or both, at least two and at most 64 distinct colors in all; a color listed twice, such as one that two palettes share, counts once. Nearness is measured as lightness and two color differences, with lightness counting more, so grays snap to grays rather than to pale colors. The element's alpha is kept.</p>
+<p>With <code>dither</code>, an 8×8 Bayer matrix of cells of the length offsets the colors before they're snapped, by about the distance between the palette's colors, so areas between two palette colors become a pattern of both, as on old screens. Cells are rounded like <code>--satori-dither()</code>'s, and aligned to the image's top left corner.</p>
+<p>The built-in palettes are the hardware's published colors:</p>
+<ul>
+  <li><code>c64</code>: the 16 colors of the Commodore 64's VIC-II, as measured by Philip "Pepto" Timmermann.</li>
+  <li><code>game-boy</code>: the original Game Boy's four greens, as emulators show them.</li>
+  <li><code>cga</code>: the CGA's palette 1 in high intensity, black, cyan, magenta and white.</li>
+  <li><code>ega</code>: the 16 EGA colors.</li>
+  <li><code>zx-spectrum</code>: the ZX Spectrum's 15 colors, normal and bright.</li>
+  <li><code>teletext</code>: the 8 teletext colors.</li>
+  <li><code>pico-8</code>: the PICO-8's 16 colors.</li>
+  <li><code>mono</code>: black and white, as on a one-bit screen.</li>
+</ul>
+<div class="examples">
+  <figure><img data-filter="--satori-palette(c64)" src="images/palette.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-palette(c64)</code></figcaption></figure>
+  <figure><img data-filter="--satori-palette(game-boy dither 2px)" data-paper src="images/palette-dither.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-palette(game-boy dither 2px)</code> on the paper too</figcaption></figure>
+  <figure><img data-filter="--satori-pixelate(6px 3px) --satori-palette(pico-8)" data-paper src="images/palette-pixels.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-pixelate(6px 3px) --satori-palette(pico-8)</code> on the paper too</figcaption></figure>
+  <figure><img data-filter="--satori-palette(#1b2a6b, #e5322b, #f4f1ea dither 1px)" data-paper src="images/palette-custom.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-palette(#1b2a6b, #e5322b, #f4f1ea dither 1px)</code> on the paper too</figcaption></figure>
+</div>
+
+<h3 id="scanlines">2.19. <code><dfn data-function="scanlines">--satori-scanlines()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-scanlines( [ &lt;length&gt; &lt;number&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>3px 0.4</code></td></tr>
+</table>
+<p>Horizontal lines the length apart, like the lines a CRT's beam draws: each line is brightest in the middle and the element is darkened between lines by the number, from 0 to 1, along a smooth cosine. The lines are aligned to the image's top. With <code>--satori-glow()</code> before it and a dark element, it makes a phosphor screen.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-scanlines(4px 0.5)" data-paper src="images/scanlines.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-scanlines(4px 0.5)</code> on the paper too</figcaption></figure>
+  <figure><img data-subject="screen" data-css="filter: --satori-glow(5px 0.9 #ffb000) --satori-scanlines(3px 0.45)" src="images/phosphor.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-glow(5px 0.9 #ffb000) --satori-scanlines(3px 0.45)</code> on amber text</figcaption></figure>
+</div>
+
+<h3 id="glow">2.20. <code><dfn data-function="glow">--satori-glow()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-glow( [ &lt;length&gt; &lt;number&gt;? ]? &lt;color&gt;? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>8px 0.6</code>, in the element's own colors</td></tr>
+</table>
+<p>Light spreading from the bright parts of the element, like phosphor, neon or an overexposed lens: the element blurred by the radius, weighted by its brightness, then added onto it by the number. Dark parts add no light, so they don't cast dark halos. With a color, the light is that color, weighted by the same brightness. Like <code>blur()</code>, it reaches three times the radius beyond the element.</p>
+<div class="examples">
+  <figure><img data-filter="--satori-glow(6px 0.8)" src="images/glow.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-glow(6px 0.8)</code></figcaption></figure>
+  <figure><img data-subject="screen" data-css="color: #39ff88; filter: --satori-glow(8px 1.2 #39ff88)" src="images/glow-color.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-glow(8px 1.2 #39ff88)</code></figcaption></figure>
+</div>
+
+<h3 id="lens">2.21. <code><dfn data-function="lens">--satori-lens()</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>--satori-lens( [ &lt;length&gt; &lt;length&gt;? ]? )</code></td></tr>
+  <tr><th>Defaults</th><td><code>16px</code>, and a band a quarter of the border box's shorter side</td></tr>
+</table>
+<p>Refraction at the rim of the element's border box, like the edge of a glass pane or a capsule: within the band (the second length) of each side, every pixel samples the image moved towards the inside, by up to the first length at the very edge and by nothing at the band's inner edge, steepest at the rim and flat where it meets the middle, so the bend has no seam. A negative length samples towards the outside. The band is at most half the box's width and height, so a band of half the height bends a capsule across its whole height, like a cylinder. In <code>backdrop-filter</code>, it bends what's behind the element; put <code>blur()</code> after it to soften the moved pixels. In <code>filter</code>, it bends the element itself. A negative length reaches that far beyond the element.</p>
+<div class="examples">
+  <figure><img data-subject="glass" data-css="background: rgba(255,255,255,0.04); backdrop-filter: --satori-lens(14px 38px) blur(0.5px) saturate(1.4)" src="images/lens.jpg" alt="" width="360" height="200"><figcaption><code>backdrop-filter: --satori-lens(14px 38px) blur(0.5px) saturate(1.4)</code> on a capsule</figcaption></figure>
+  <figure><img data-subject="fluted" data-css="background: rgba(255,255,255,0.08); backdrop-filter: --satori-lens(12px 15px) blur(1.5px)" src="images/lens-fluted.jpg" alt="" width="360" height="200"><figcaption><code>backdrop-filter: --satori-lens(12px 15px) blur(1.5px)</code> on strips 30px wide, like fluted glass</figcaption></figure>
+  <figure><img data-filter="--satori-lens(24px 100px)" src="images/lens-filter.jpg" alt="" width="360" height="200"><figcaption><code>filter: --satori-lens(24px 100px)</code></figcaption></figure>
+</div>
+
+<h2 id="long-shadow">3. Long shadows</h2>
+
+<h3 id="long-shadow-property">3.1. <code><dfn data-property="long-shadow">--satori-long-shadow</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>none | [ &lt;length&gt; &lt;angle&gt; &lt;color&gt;? fade? ]#</code></td></tr>
+  <tr><th>Initial</th><td><code>none</code></td></tr>
+  <tr><th>Applies to</th><td>text, and boxes with a background or border</td></tr>
+  <tr><th>Inherited</th><td>yes for text, like <code>text-shadow</code>; a box casts it only where it's set on the element itself, like <code>box-shadow</code></td></tr>
+  <tr><th>Parameters</th><td>How far the shadow reaches; its direction (<code>0deg</code> casts to the right, angles turn clockwise); its color, <code>currentcolor</code> if omitted; and <code>fade</code> to fade it out along its length. In a list the first shadow is on top, as with <code>text-shadow</code>.</td></tr>
+</table>
+<p>A solid shadow cast far in one direction, as if the letters were extruded. In CSS it's usually faked with dozens or hundreds of stacked <code>text-shadow</code>s, one per pixel. That's heavy, leaves steps at fractional angles, and can't fade.</p>
+<p>The shadow is the area the glyphs sweep through when moved along the line. Each edge of the outline sweeps a parallelogram, and the outline sits at both ends. Satori computes that from the glyph outlines it draws, with curves flattened, and draws it behind the text as a single path under the nonzero fill rule. Each glyph's counters stay open wherever the sweep doesn't reach them. The shadow is exact at any length and angle, the same in every renderer, and follows the element's transform. With <code>fade</code> the shadow is masked by steps along its length, each lighter than the one before, so every point fades with its distance from the letter that casts it.</p>
+<div class="examples">
+  <figure><img data-subject="headline" data-css="--satori-long-shadow: 200px 45deg #9c2a1b" src="images/long-shadow.jpg" alt="" width="360" height="200"><figcaption><code>--satori-long-shadow: 200px 45deg #9c2a1b</code></figcaption></figure>
+  <figure><img data-subject="headline" data-css="--satori-long-shadow: 140px 30deg #4a0d05 fade" src="images/long-shadow-fade.jpg" alt="" width="360" height="200"><figcaption><code>--satori-long-shadow: 140px 30deg #4a0d05 fade</code></figcaption></figure>
+  <figure><img data-subject="headline" data-css="--satori-long-shadow: 10px 90deg #1b2a6b, 80px 135deg #f4c542" src="images/long-shadow-layers.jpg" alt="" width="360" height="200"><figcaption><code>--satori-long-shadow: 10px 90deg #1b2a6b, 80px 135deg #f4c542</code></figcaption></figure>
+</div>
+<p>An element that sets the property also casts it from its box, the outline of its border box with its rounded corners, under its background, so planes of color can be extruded like cut paper. Its text, and the text of its descendants, cast it too; set <code>--satori-long-shadow: none</code> on a child to keep its text flat. Descendants' boxes don't cast it unless they set it.</p>
+<div class="examples">
+  <figure><img data-subject="planes" data-css="--satori-long-shadow: 90px 45deg #1a1a1a" src="images/long-shadow-box.jpg" alt="" width="360" height="200"><figcaption><code>--satori-long-shadow: 90px 45deg #1a1a1a</code> on the boxes</figcaption></figure>
+</div>
+<p class="note">Images and inline SVG don't cast long shadows: they have no outline to sweep.</p>
+
+<h2 id="warp">4. Warping</h2>
+
+<h3 id="warp-property">4.1. <code><dfn data-property="warp">--satori-warp</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>none | &lt;warp-function&gt;+</code></td></tr>
+  <tr><th>Initial</th><td><code>none</code></td></tr>
+  <tr><th>Applies to</th><td>all elements</td></tr>
+  <tr><th>Inherited</th><td>no (unlike other custom properties: a warp applies to an element and everything it contains once)</td></tr>
+</table>
+<p>Deforms everything the element draws: its background, border and text, and its descendants. Each warp function maps a point of the element's border box to a new position, and the functions apply in order:</p>
+<ul>
+  <li><code>arc(&lt;angle&gt;)</code>: bends the box along an arc, like a banner. The box's middle line becomes an arc of the angle and of the same length, and the lines above and below it become arcs around the same center. Negative angles bend downwards.</li>
+  <li><code>arch(&lt;angle&gt;)</code>: like <code>arc()</code>, eased out towards the bottom edge, which stays straight.</li>
+  <li><code>bulge(&lt;number&gt;)</code>: swells the middle vertically by the number (<code>0.5</code> is half as tall again at the center), or pinches it with a negative number.</li>
+  <li><code>wave(&lt;length&gt; &lt;length&gt; &lt;angle&gt;?)</code>: a vertical sine wave of an amplitude and a wavelength, with a phase, like a flag.</li>
+  <li><code>twist(&lt;angle&gt;)</code>: turns each point around the center, by the angle at the corners and less towards the middle.</li>
+  <li><code>perspective(&lt;angle&gt; &lt;angle&gt;?)</code>: tilts the box into depth around its horizontal and vertical middle lines, seen from twice its larger side away.</li>
+</ul>
+<p>Satori draws text as glyph outlines and boxes as paths, so it warps the geometry itself. Every point of the element's paths runs through the warp, after straight segments are cut into short pieces so they bend; rectangles, circles and other shapes become paths first. The result is plain vector paths, exact at any resolution and the same in every renderer. The warp happens in the element's own coordinates, before its transform, and before its <code>filter</code>. Clip paths and masks bend with what they clip. Like <code>transform</code>, a warp other than <code>none</code> makes the element a stacking context and the containing block of its positioned descendants, so they're warped with it.</p>
+<div class="examples">
+  <figure><img data-subject="banner" data-css="--satori-warp: arc(60deg)" src="images/warp-arc.jpg" alt="" width="360" height="200"><figcaption><code>--satori-warp: arc(60deg)</code></figcaption></figure>
+  <figure><img data-subject="banner" data-css="--satori-warp: arc(-50deg)" src="images/warp-arc-down.jpg" alt="" width="360" height="200"><figcaption><code>--satori-warp: arc(-50deg)</code></figcaption></figure>
+  <figure><img data-subject="banner" data-css="--satori-warp: arch(50deg)" src="images/warp-arch.jpg" alt="" width="360" height="200"><figcaption><code>--satori-warp: arch(50deg)</code></figcaption></figure>
+  <figure><img data-subject="banner" data-css="--satori-warp: wave(9px 140px)" src="images/warp-wave.jpg" alt="" width="360" height="200"><figcaption><code>--satori-warp: wave(9px 140px)</code></figcaption></figure>
+  <figure><img data-subject="banner" data-css="--satori-warp: bulge(0.5)" src="images/warp-bulge.jpg" alt="" width="360" height="200"><figcaption><code>--satori-warp: bulge(0.5)</code></figcaption></figure>
+  <figure><img data-subject="banner" data-css="--satori-warp: bulge(-0.4)" src="images/warp-pinch.jpg" alt="" width="360" height="200"><figcaption><code>--satori-warp: bulge(-0.4)</code></figcaption></figure>
+  <figure><img data-subject="banner" data-css="--satori-warp: twist(25deg)" src="images/warp-twist.jpg" alt="" width="360" height="200"><figcaption><code>--satori-warp: twist(25deg)</code></figcaption></figure>
+  <figure><img data-subject="banner" data-css="--satori-warp: perspective(0deg -40deg)" src="images/warp-perspective.jpg" alt="" width="360" height="200"><figcaption><code>--satori-warp: perspective(0deg -40deg)</code></figcaption></figure>
+  <figure><img data-subject="headline" data-css="--satori-warp: arc(55deg); --satori-long-shadow: 70px 45deg #9c2a1b" src="images/warp-long-shadow.jpg" alt="" width="360" height="200"><figcaption><code>--satori-warp: arc(55deg); --satori-long-shadow: 70px 45deg #9c2a1b</code></figcaption></figure>
+</div>
+<p class="note">Fills keep their shape: a gradient or pattern isn't bent with the shape it fills, and raster images, inline SVG and text drawn as <code>&lt;text&gt;</code> (with <code>embedFont: false</code>) aren't warped. Images are planned, warped with <code>feDisplacementMap</code> and a displacement map computed from the warp.</p>
+
+<h2 id="text-path">5. Text on a path</h2>
+
+<h3 id="text-path-property">5.1. <code><dfn data-property="text-path">--satori-text-path</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>none | circle() | ellipse() | inset() | rect() | path() | outline()</code></td></tr>
+  <tr><th>Initial</th><td><code>none</code></td></tr>
+  <tr><th>Applies to</th><td>the text directly inside the element</td></tr>
+  <tr><th>Inherited</th><td>no</td></tr>
+</table>
+<p>Sets the element's text along a curve, like SVG's <code>&lt;textPath&gt;</code>: each glyph stays rigid, moved to its distance along the curve and turned to the curve's direction there. Unlike <code>--satori-warp</code>, the letters aren't bent. That's the look of stamps, badges and seals.</p>
+<p>The shapes take the arguments of <code>clip-path</code>'s, relative to the element's border box: <code>circle(&lt;radius&gt;? [at &lt;position&gt;]?)</code>, <code>ellipse([&lt;radius&gt; &lt;radius&gt;]? [at &lt;position&gt;]?)</code> (radii are lengths, percentages, <code>closest-side</code> or <code>farthest-side</code>; the center defaults to the middle), <code>inset(&lt;length-percentage&gt;{1,4} [round &lt;length-percentage&gt;]?)</code> and <code>rect(&lt;top&gt; &lt;right&gt; &lt;bottom&gt; &lt;left&gt; [round &lt;length-percentage&gt;]?)</code> (a rectangle with one corner radius), and <code>path("…")</code> with SVG path data in pixels from the box's top left corner. A circle, ellipse or rectangle starts at the middle of its top and runs clockwise, and text that runs past its end wraps around to the start. A path is open: text past its ends continues straight along its first or last direction.</p>
+<p><code>outline(#&lt;id&gt; [contour &lt;integer&gt;]?)</code> follows the glyphs of another element: the element with that <code>id</code>, whose text must be drawn earlier in the document. Each closed contour of its glyphs is a candidate, numbered from 1 in drawing order (the outer edge of a letter usually comes before its counters); the first is the default. The contour is made to run clockwise from its topmost point, so text stands outside it, as around a big letter or numeral. Text follows every dent of the contour, so it reads best around round, convex letters such as O, 0 and C; in the waist of an 8 or an S, glyphs crowd together. Combine it with <code>--satori-text-path-offset</code> to keep the text off the letter.</p>
+<p>The text is laid out as usual, then each line is set along the curve. The first line's baseline lies on the curve, with the glyphs standing to the left of its direction (outside a circle, which runs clockwise). Each following line is set on a parallel curve, as far from the first as it was below it, so lines keep their spacing in a bend. Along each line, the point given by <code>text-align</code> (the start, the middle or the end of the line) is placed at <code>--satori-text-path-start</code>, and every glyph keeps its distance from it, so letter spacing, word spacing and kerning apply along the curve. A glyph is its outline's parts that overlap horizontally, such as the dot of an "i" with its stem; it's turned around its horizontal middle.</p>
+
+<h3 id="text-path-start">5.2. <code><dfn data-property="text-path-start">--satori-text-path-start</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>&lt;length-percentage&gt;</code></td></tr>
+  <tr><th>Initial</th><td><code>0</code></td></tr>
+  <tr><th>Inherited</th><td>no</td></tr>
+</table>
+<p>Where along the curve the text is anchored: a distance from the curve's start, or a percentage of its length. <code>50%</code> centers centered text on a path; <code>0</code> centers it at the top of a circle.</p>
+
+<h3 id="text-path-side">5.3. <code><dfn data-property="text-path-side">--satori-text-path-side</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>left | right</code></td></tr>
+  <tr><th>Initial</th><td><code>left</code></td></tr>
+  <tr><th>Inherited</th><td>no</td></tr>
+</table>
+<p><code>right</code> runs the curve backwards, like <code>side="right"</code> on SVG's <code>&lt;textPath&gt;</code>. On a circle the text then reads anticlockwise, standing inside it, which keeps text along the bottom of a seal upright.</p>
+<div class="examples">
+  <figure><img data-subject="seal" data-css="--satori-text-path: circle(62px)" src="images/text-path-circle.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: circle(62px)</code></figcaption></figure>
+  <figure><img data-subject="seal" data-css="--satori-text-path: circle(76px); --satori-text-path-side: right; --satori-text-path-start: 50%" src="images/text-path-side.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: circle(76px); --satori-text-path-side: right; --satori-text-path-start: 50%</code></figcaption></figure>
+  <figure><img data-subject="caption" data-css="--satori-text-path: path('M 30 170 Q 180 10 330 170'); --satori-text-path-start: 50%" src="images/text-path-arc.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: path('M 30 170 Q 180 10 330 170'); --satori-text-path-start: 50%</code></figcaption></figure>
+  <figure><img data-subject="caption" data-css="--satori-text-path: path('M 10 125 C 80 70 140 70 180 105 S 280 140 350 85'); --satori-text-path-start: 50%" src="images/text-path-wave.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: path('M 10 125 C 80 70 140 70 180 105 S 280 140 350 85'); --satori-text-path-start: 50%</code></figcaption></figure>
+  <figure><img data-subject="caption" data-css="--satori-text-path: path('M 30 170 Q 180 10 330 170'); --satori-text-path-start: 50%; --satori-long-shadow: 90px 45deg #9c2a1b" src="images/text-path-long-shadow.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: path('M 30 170 Q 180 10 330 170'); --satori-text-path-start: 50%; --satori-long-shadow: 90px 45deg #9c2a1b</code></figcaption></figure>
+</div>
+
+<h3 id="text-path-corners">5.4. <code><dfn data-property="text-path-corners">--satori-text-path-corners</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>normal | avoid</code></td></tr>
+  <tr><th>Initial</th><td><code>normal</code></td></tr>
+  <tr><th>Inherited</th><td>no</td></tr>
+</table>
+<p>With <code>normal</code>, glyphs are set wherever their distance along the curve falls, so a word that reaches a sharp corner is split across it. <code>avoid</code> keeps words off corners: a word that would cross one is pushed, along with every word after it, past the corner. A corner is where the curve turns by 45 degrees or more within twice the font size, so a round corner with a radius under about 2.5 times the font size is still a corner. Words are found by the gaps between glyphs. Pushing words lengthens the line, so leave some of the curve free, or the end of the text overlaps its start on a closed curve.</p>
+
+<h3 id="text-path-offset">5.5. <code><dfn data-property="text-path-offset">--satori-text-path-offset</dfn></code> <span class="status implemented">implemented</span></h3>
+<table class="def">
+  <tr><th>Syntax</th><td><code>&lt;length&gt;</code></td></tr>
+  <tr><th>Initial</th><td><code>0</code></td></tr>
+  <tr><th>Inherited</th><td>no</td></tr>
+</table>
+<p>Moves the curve out to the left of its direction by the length (outward, on a clockwise shape) before the text is set on it; a negative length moves it in. Each point moves along the curve's normal there, so rounded corners grow with the curve, and a sharp corner is cut a little short, as if slightly rounded. A curve with bends tighter than a negative offset folds over itself.</p>
+<div class="examples">
+  <figure><img data-subject="frame" data-css="--satori-text-path: inset(30px 50px round 18px); --satori-text-path-corners: avoid" src="images/text-path-inset.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: inset(30px 50px round 18px); --satori-text-path-corners: avoid</code></figcaption></figure>
+  <figure><img data-subject="numeral" data-css="--satori-text-path: outline(#numeral); --satori-text-path-offset: 6px" src="images/text-path-outline.jpg" alt="" width="360" height="200"><figcaption><code>--satori-text-path: outline(#numeral); --satori-text-path-offset: 6px</code></figcaption></figure>
+</div>
+<p class="note">Text mixed with inline elements, text decorations and <code>background-clip: text</code> aren't set along the curve yet, and text drawn as <code>&lt;text&gt;</code> (with <code>embedFont: false</code>) isn't moved. Long shadows are cast from the glyphs where they're set, as in the last example.</p>
+
+<h2 id="rendering">6. Rendering notes</h2>
+<p>Each filter function compiles to SVG filter primitives, within the filter region Satori already computes for <code>filter</code>. Functions that draw outside the element, such as blurs, the chromatic spread and dilation, grow that region by how far they reach.</p>
+<ul>
+  <li><code>--satori-noise()</code>: two layers of <code>feTurbulence</code> (fractal noise) at frequencies a golden ratio apart, so neither's lattice shows, averaged by an arithmetic <code>feComposite</code>. Its <code>feGaussianBlur</code> is subtracted, since noise this fine has detail past what pixels hold, which folds back as blotches; the blur is at least 2px, below which renderers blur differently. Then <code>feBlend</code> in overlay mode and <code>feComposite</code>.</li>
+  <li><code>--satori-motion-blur()</code>: copies of the element offset along the line and averaged in pairs, then a small <code>feGaussianBlur</code> across the steps. This keeps the length in user units at any resolution, which a convolution kernel wouldn't.</li>
+  <li><code>--satori-gradient-map()</code>: lightness by <code>feColorMatrix</code>, then <code>feComponentTransfer</code> tables.</li>
+  <li><code>--satori-halftone()</code>: the screen as a field that's highest at the middle of each dot, the average of two cosines across the grid's two directions (one for lines), each a repeating <code>linearGradient</code> drawn over the filter region by <code>feImage</code>, in the image's coordinates. The element's darkness is remapped by a <code>feComponentTransfer</code> table, computed from the field's distribution, so that the share of ink equals it, then added to the field by an arithmetic <code>feComposite</code> with a slope that leaves about a pixel of soft edge. The field starts just above zero so that black inks everything and white nothing.</li>
+  <li><code>--satori-chromatic-aberration()</code>: per-channel <code>feColorMatrix</code> and <code>feOffset</code>, added by <code>feComposite</code>.</li>
+  <li><code>--satori-erode()</code> and <code>--satori-dilate()</code>: the round brush as the union of rectangles with corners on its edge, about a pixel apart, each applied by <code>feMorphology</code>, whose brush is a rectangle. Each result is split by <code>feColorMatrix</code> into its colors and its alpha, both opaque, since <code>feBlend</code> in lighten (dilate) or darken (erode) mode takes the exact maximum or minimum of opaque images but joins alphas like <code>over</code>. The colors are then put back under the joined alpha by <code>feComposite</code> <code>in</code>.</li>
+  <li><code>--satori-posterize()</code>: discrete <code>feComponentTransfer</code>.</li>
+  <li><code>--satori-threshold()</code>: a steep <code>feColorMatrix</code>.</li>
+  <li><code>--satori-misregister()</code>: <code>feFlood</code> and <code>feComposite</code> for the plate, <code>feOffset</code>, and <code>feBlend</code> in multiply mode.</li>
+  <li><code>--satori-roughen()</code>: <code>feTurbulence</code> (fractal noise) driving <code>feDisplacementMap</code>.</li>
+  <li><code>--satori-pixelate()</code>: <code>feDisplacementMap</code> moves every pixel to sample the middle of its block, by a map that's a sawtooth across each block, in red for x and green for y. Since moving whole pixels doesn't blend them, translucent samples keep their exact alpha.</li>
+  <li><code>--satori-dither()</code>: the threshold of each cell computed from the bits of its column and row, drawn as stripes by <code>feImage</code> and combined by <code>feComposite</code>, then compared with the element's darkness, as for halftones.</li>
+  <li><code>--satori-ascii()</code>: the pixelated darkness split into one band per character by discrete <code>feComponentTransfer</code> tables, each band filling with its character's glyph, a <code>pattern</code> drawn by <code>feImage</code>, then merged.</li>
+  <li><code>--satori-vignette()</code>: a radial gradient over the element's border box by <code>feImage</code>, multiplied by <code>feBlend</code>.</li>
+  <li><code>--satori-glitch()</code>: <code>feTurbulence</code> varying only vertically, stepped by a discrete <code>feComponentTransfer</code>, driving a horizontal <code>feDisplacementMap</code>.</li>
+  <li><code>--satori-palette()</code>: per palette color, the planes halfway to its neighbors, each a steep <code>feColorMatrix</code> into alpha, multiplied by <code>feComposite</code> <code>in</code>; the colors are flooded into their regions and added. With dithering, the thresholds of <code>--satori-dither()</code> offset the colors first.</li>
+  <li><code>--satori-scanlines()</code>: a repeating <code>linearGradient</code> by <code>feImage</code>, multiplied by an arithmetic <code>feComposite</code>.</li>
+  <li><code>--satori-glow()</code>: <code>feGaussianBlur</code>, its brightness into alpha by <code>feColorMatrix</code>, optionally <code>feFlood</code>, added by an arithmetic <code>feComposite</code>.</li>
+  <li><code>--satori-lens()</code>: a gradient over the border box for each axis, in red across and green down, drawn by <code>feImage</code> and added by an arithmetic <code>feComposite</code>, driving <code>feDisplacementMap</code>.</li>
+  <li><code>--satori-progressive-blur()</code>: four <code>feGaussianBlur</code> radii, each mixed in through a linear gradient mask by <code>feImage</code> and <code>feComposite</code>.</li>
+</ul>
+<p class="note">Browsers run filters at device pixels, which differ from the image's pixels on high-density screens and when zoomed, but draw <code>feImage</code> at CSS pixels and scale it up smoothly. So nothing is sampled on a grid of pixels or repeated from small tiles by <code>feTile</code>, whose sizes get rounded: images are drawn over the whole filter region in the image's coordinates, and the maps of pixelation and dithering are made only of what survives smooth scaling. The pixelation map is a triangle wave, which has no jumps, and stripes marking every other block, which are made hard again by a discrete <code>feComponentTransfer</code>, since halfway between two stripes is still exactly their edge. It's moved twice, as near the edges of blocks smooth scaling can move pixels a quarter of a pixel off the middle. The dithering thresholds are computed from stripes made hard the same way.</p>
+<p>Long shadows, warps and text paths aren't filters: they compute new paths from the glyph outlines and box paths, so they need no renderer support beyond filling paths.</p>
+<p>All of these filter primitives are part of SVG 1.1. Satori's tests check every function in librsvg, and the output renders the same in browsers and in resvg.</p>
+
+<h2 id="planned">7. Planned extensions</h2>
+<p class="warning">The extensions in this section are proposals. They're listed so the naming stays consistent; the syntax may change before they're implemented.</p>
+
+<h3 id="planned-type">7.1. Type</h3>
+<ul>
+  <li><strong>Glyph control:</strong> <code>--satori-glyph-transform</code> (an offset, rotation, scale or typeface per glyph, cycled or seeded) and <code>--satori-glyph-clip</code> (drawing part of a glyph), for scattered and broken letterforms.</li>
+  <li><strong>More outlines:</strong> <code>--satori-text-strokes: [&lt;length&gt; &lt;color&gt;]#</code>, several outlines around the glyphs, outermost last, for inline and outline lettering.</li>
+  <li><strong>Extrusion:</strong> <code>--satori-extrude: &lt;length&gt; &lt;angle&gt;</code> and <code>--satori-extrude-fill</code>, three-dimensional sides from the same sweep as long shadows, with each side face filled by its own color or pattern.</li>
+</ul>
+
+<h3 id="planned-composition">7.2. Composition</h3>
+<ul>
+  <li><strong>Repetition:</strong> <code>--satori-repeat: &lt;integer&gt; &lt;length&gt; &lt;length&gt; fade?</code>, copies of an element stepped by an offset, for echoes and rhythms.</li>
+  <li><strong>Knockout:</strong> <code>--satori-knockout: text</code>, text that cuts through its own element's background to what's behind. (Another element as a mask is the standard <code>mask-image: element(#id)</code>, which Satori supports.)</li>
+  <li><strong>Patterns:</strong> <code>background-image: --satori-pattern(&lt;shape&gt; &lt;size&gt; &lt;angle&gt;? &lt;color&gt;#)</code>, for dots, crosses, triangles, checks and stripes beyond what repeating gradients can draw.</li>
+</ul>
+
+<h3 id="planned-filters">7.3. Filter functions</h3>
+<ul>
+  <li><strong>More screen shapes:</strong> <code>--satori-halftone()</code> with <code>square</code>, <code>ellipse</code> and <code>cross</code> dots.</li>
+  <li><strong>Error diffusion:</strong> a Floyd–Steinberg-like dither, which SVG filters can't compute; it would need a precomputed image.</li>
+</ul>
+
+</main>
+</body>
+</html>

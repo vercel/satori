@@ -8,11 +8,17 @@
 
 import type { SerializedStyle } from './handler/expand.js'
 import type { BackdropFilter, URLFilter } from './parser/backdrop-filter.js'
+import { parseLongShadow } from './geometry/long-shadow.js'
+import { getExpansion } from './builder/backdrop-filter.js'
 
-/** The size of the image, known once the layout is. */
+/**
+ * The size of the image, known once the layout is. Nothing is culled when
+ * it's `unbounded`, e.g. when `element()` draws elements again elsewhere.
+ */
 export interface PaintBounds {
   width: number
   height: number
+  unbounded?: boolean
 }
 
 /**
@@ -28,6 +34,7 @@ export function isOutside(
   height: number,
   margin = 0
 ): boolean {
+  if (bounds.unbounded) return false
   const grow = margin + 1
   return (
     left + width + grow <= 0 ||
@@ -47,11 +54,27 @@ interface BoxShadow {
 
 /**
  * How far outside of its box the box shadows of an element are drawn, at
- * most, which includes the region of the filters that draw them.
+ * most, which includes the region of the filters that draw them, and its
+ * long shadows (`--satori-long-shadow`), which are as long as their length.
  */
 export function getBoxShadowExtent(style: SerializedStyle): number {
   const shadows = style.boxShadow as unknown as BoxShadow[] | undefined
   let extent = 0
+  if (style._boxLongShadow) {
+    try {
+      for (const { length } of parseLongShadow(
+        String(style._boxLongShadow),
+        style.fontSize as number,
+        style as Record<string, string | number>,
+        String(style.color)
+      )) {
+        extent = Math.max(extent, length)
+      }
+    } catch {
+      // The error is reported where the shadow is drawn.
+      return Infinity
+    }
+  }
   for (const shadow of shadows || []) {
     if (shadow.inset) continue
     const blur = shadow.blurRadius || 0
@@ -79,14 +102,8 @@ export function getFilterExtent(
   for (const filter of filters || []) {
     // SVG filters can draw anywhere, e.g. with `<feOffset>`.
     if (filter.type === 'url') return Infinity
-    if (filter.type === 'blur') {
-      extent += filter.value * 3
-    } else if (filter.type === 'drop-shadow') {
-      extent +=
-        filter.blurRadius * 3 +
-        Math.abs(filter.offsetX) +
-        Math.abs(filter.offsetY)
-    }
+    const { left, top, right, bottom } = getExpansion([filter])
+    extent += Math.max(left, top, right, bottom)
   }
   return extent
 }
