@@ -621,18 +621,20 @@ export default async function compute(
   // inline by default, and blockified in flex and grid containers, see
   // `layout()`.
   // Like in Satori 0.29, elements are flex containers by default, and so are
-  // blocks.
-  if (legacyFlex && style.display === 'block') style.display = 'flex'
+  // blocks. `style.display` is kept, as the text engine clamps the lines of
+  // blocks with `lineClamp`.
   const [outerDisplay, boxInnerDisplay] = v(
-    style.display,
+    legacyFlex && style.display === 'block' ? 'flex' : style.display,
     DISPLAY_TYPES,
     legacyFlex ? DISPLAY_TYPES.flex : DISPLAY_TYPES.inline,
     'display'
   ) as [OuterDisplay, LayoutStyle['display'] | 'inline']
   // Like in browsers, a vertical `-webkit-box` with a line clamp is a block
-  // container, whose lines are clamped. Otherwise, it's laid out like flex.
+  // container, whose lines are clamped. Otherwise, it's laid out like flex,
+  // which it always is in Satori 0.29, where the text engine clamps its lines.
   // https://drafts.csswg.org/css-overflow-4/#webkit-line-clamp
   const innerDisplay =
+    !legacyFlex &&
     style.display === '-webkit-box' &&
     style.WebkitBoxOrient === 'vertical' &&
     Number(style.WebkitLineClamp) > 0

@@ -75,6 +75,43 @@ describe('legacyCompatibility', () => {
     )
   })
 
+  it('should clamp lines in flex containers with display: flex', async () => {
+    const text =
+      'A long title that wraps onto more lines than the clamp allows here'
+    const box = {
+      width: 120,
+      height: 100,
+      alignItems: 'center',
+      lineHeight: '20px',
+      background: 'gold',
+    } as const
+    // Both are flex containers whose text is clamped, and centered.
+    const block = await render(
+      <div style={{ ...box, display: 'block', lineClamp: 2 }}>{text}</div>,
+      { display: 'flex' }
+    )
+    const webkitBox = await render(
+      <div
+        style={{
+          ...box,
+          display: '-webkit-box',
+          WebkitBoxOrient: 'vertical',
+          WebkitLineClamp: 2,
+          textOverflow: 'ellipsis',
+        }}
+      >
+        {text}
+      </div>,
+      { display: 'flex' }
+    )
+    expect(block).toEqual(webkitBox)
+    expect(block).not.toEqual(
+      await render(<div style={{ ...box, display: 'flex' }}>{text}</div>, {
+        display: 'flex',
+      })
+    )
+  })
+
   it('should size the top-level element to its content with display: flex', async () => {
     const tree = (
       <div key='root' style={{ display: 'flex', padding: 10 }}>
