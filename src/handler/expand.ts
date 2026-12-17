@@ -680,9 +680,11 @@ function handleSpecialCase(
       isOutline ? OUTLINE_STYLES : BORDER_STYLES
     )
     // The initial values: a `medium` width, no style and the current color.
+    // Borders without a style are left `undefined`, which is `none` unless
+    // `legacyCompatibility.borderStyle` is `solid`, see `compute()`.
     const purified = {
       Width: width ?? LINE_WIDTH_KEYWORDS.medium,
-      Style: style ?? 'none',
+      Style: style ?? (isOutline ? 'none' : undefined),
       Color: color ?? currentColor,
     }
     const full = {}

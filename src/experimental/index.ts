@@ -19,7 +19,7 @@ export type {
   FontStyle,
 } from '../font.js'
 export type { Locale } from '../language.js'
-export type { SatoriNode } from '../satori.js'
+export type { SatoriNode, LegacyCompatibilityOptions } from '../satori.js'
 export type {
   CreateWebGLContext,
   WebGLCanvasInfo,

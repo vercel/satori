@@ -30,6 +30,7 @@ import { SVGNodeToImage, serializeSVGFilter } from './handler/preprocess.js'
 import { parseFontWeight } from './handler/svg-text.js'
 import { svgTransformToCSS } from './parser/svg-transform.js'
 import computeStyle from './handler/compute.js'
+import type { LegacyCompatibilityOptions } from './legacy-compatibility.js'
 import FontLoader from './font.js'
 import buildTextNodes from './text/index.js'
 import {
@@ -156,6 +157,7 @@ export interface LayoutContext {
   onStyleError?: (error: Error) => void
   convertColors: boolean
   pointScaleFactor?: number
+  legacyCompatibility?: LegacyCompatibilityOptions
   replacedElements?: ReplacedElementHandlers
   /** Draws elements with perspective, see `satori/experimental`. */
   projectPlane?: ProjectPlane
@@ -417,7 +419,8 @@ export default async function* layout(
     context.onStyleError,
     context.convertColors,
     context.pointScaleFactor,
-    context.listDepth
+    context.listDepth,
+    context.legacyCompatibility
   )
   // ASCII art draws its characters in the element's font.
   for (const key of ['_filters', '_backdropFilters'] as const) {
@@ -1054,6 +1057,7 @@ export default async function* layout(
       onStyleError: context.onStyleError,
       convertColors: context.convertColors,
       pointScaleFactor: context.pointScaleFactor,
+      legacyCompatibility: context.legacyCompatibility,
       replacedElements: context.replacedElements,
       projectPlane: context.projectPlane,
       planes,
@@ -1332,7 +1336,8 @@ export default async function* layout(
       }
     )
     // Like in browsers, the viewBox is fitted in the box by the
-    // `preserveAspectRatio` of the SVG, which the image applies to it.
+    // `preserveAspectRatio` of the SVG, which the image applies to it. Like in
+    // Satori 0.29, it can be stretched instead.
     const aspectRatio = (element.props as Record<string, unknown>)
       ?.preserveAspectRatio
     baseRenderResult = await rect(
@@ -1341,7 +1346,9 @@ export default async function* layout(
         ...paintBox,
         src,
         svgAspectRatio:
-          typeof aspectRatio === 'string' && aspectRatio.trim()
+          context.legacyCompatibility?.svgAspectRatio === 'stretch'
+            ? 'none'
+            : typeof aspectRatio === 'string' && aspectRatio.trim()
             ? aspectRatio.trim()
             : 'xMidYMid meet',
         isInheritingTransform,

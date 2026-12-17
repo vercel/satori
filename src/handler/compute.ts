@@ -4,7 +4,8 @@
  * also returns the inherited style for children of the element.
  */
 
-import presets from './presets.js'
+import presets, { legacyPresets } from './presets.js'
+import type { LegacyCompatibilityOptions } from '../legacy-compatibility.js'
 import inheritable, { isInherited } from './inheritable.js'
 import { toPhysicalProperties } from './logical.js'
 import { isLonghandOf } from './shorthands.js'
@@ -365,8 +366,12 @@ export default async function compute(
   onStyleError?: (error: Error) => void,
   convertColors = true,
   pointScaleFactor?: number,
-  listDepth = 0
+  listDepth = 0,
+  legacy: LegacyCompatibilityOptions = {}
 ): Promise<[SerializedStyle, SerializedStyle]> {
+  // Satori's own elements, like pseudo-elements, keep the current defaults.
+  const legacyFlex = legacy.display === 'flex' && !type.startsWith('::')
+
   // With `onStyleError`, invalid values are reported and replaced by the
   // fallback, as if the declaration wasn't there.
   const lenient = <T>(resolve: () => T, fallback: T): T => {
@@ -385,13 +390,15 @@ export default async function compute(
   // agent stylesheet, the preset is computed together with the defined style,
   // e.g. `em` margins use the defined font size. Defined properties come after
   // the remaining preset ones, so they override them in order.
-  const presetStyle = {
-    ...presets[type],
-    ...getListPresets(type, props, listDepth),
-    ...getSelectPreset(type, props),
-    ...getDirPreset(props),
-    ...getHiddenPreset(type, props),
-  }
+  const presetStyle = legacyFlex
+    ? { ...legacyPresets[type], ...getDirPreset(props) }
+    : {
+        ...presets[type],
+        ...getListPresets(type, props, listDepth),
+        ...getSelectPreset(type, props),
+        ...getDirPreset(props),
+        ...getHiddenPreset(type, props),
+      }
   // Logical properties are physical ones of the element's direction.
   const ownDirection = String(definedStyle?.direction ?? '')
     .trim()
@@ -404,6 +411,9 @@ export default async function compute(
     toPhysicalProperties(definedStyle, logicalDirection),
     presetStyle
   )
+  // In Satori 0.29, the whole preset is computed on its own, e.g. with its own
+  // `fontSize` for its `em` margins.
+  const ownPresetStyle = { ...presetStyle }
   for (const prop in defined) delete presetStyle[prop]
 
   // Properties without a value have their initial value, except the root
@@ -419,8 +429,21 @@ export default async function compute(
   }
   const style: SerializedStyle = Object.assign(
     base,
-    expand({ ...presetStyle, ...defined }, base, onStyleError, convertColors)
+    legacyFlex
+      ? {
+          ...expand(ownPresetStyle, base, onStyleError, convertColors),
+          ...expand(defined, base, onStyleError, convertColors),
+        }
+      : expand(
+          { ...presetStyle, ...defined },
+          base,
+          onStyleError,
+          convertColors
+        )
   )
+  if (legacy.boxSizing === 'border-box' && style.boxSizing === undefined) {
+    style.boxSizing = 'border-box'
+  }
 
   // An `aspect-ratio` replaces the natural ratio of replaced elements, unless
   // it's `auto <ratio>`.
@@ -518,6 +541,16 @@ export default async function compute(
     // a viewBox.
     const isAuto = (size: unknown) => size === undefined || size === 'auto'
     if (
+      legacy.svgSize === 'viewBox' &&
+      viewBoxSize &&
+      width === undefined &&
+      height === undefined
+    ) {
+      // Like in Satori 0.29, the size is the one of the viewBox, unless the
+      // style sets it.
+      width = viewBoxSize[2]
+      height = viewBoxSize[3]
+    } else if (
       width === undefined &&
       height === undefined &&
       isAuto(style.width) &&
@@ -587,16 +620,21 @@ export default async function compute(
   // parent, and the inner one, how its children are laid out. Elements are
   // inline by default, and blockified in flex and grid containers, see
   // `layout()`.
+  // Like in Satori 0.29, elements are flex containers by default, and so are
+  // blocks. `style.display` is kept, as the text engine clamps the lines of
+  // blocks with `lineClamp`.
   const [outerDisplay, boxInnerDisplay] = v(
-    style.display,
+    legacyFlex && style.display === 'block' ? 'flex' : style.display,
     DISPLAY_TYPES,
-    DISPLAY_TYPES.inline,
+    legacyFlex ? DISPLAY_TYPES.flex : DISPLAY_TYPES.inline,
     'display'
   ) as [OuterDisplay, LayoutStyle['display'] | 'inline']
   // Like in browsers, a vertical `-webkit-box` with a line clamp is a block
-  // container, whose lines are clamped. Otherwise, it's laid out like flex.
+  // container, whose lines are clamped. Otherwise, it's laid out like flex,
+  // which it always is in Satori 0.29, where the text engine clamps its lines.
   // https://drafts.csswg.org/css-overflow-4/#webkit-line-clamp
   const innerDisplay =
+    !legacyFlex &&
     style.display === '-webkit-box' &&
     style.WebkitBoxOrient === 'vertical' &&
     Number(style.WebkitLineClamp) > 0
@@ -637,7 +675,9 @@ export default async function compute(
         baseline: 'flex-start',
         normal: null,
       },
-      null,
+      legacy.alignContent === 'flex-start' && layout.display === 'flex'
+        ? 'flex-start'
+        : null,
       'alignContent'
     ) ?? undefined
 
@@ -820,7 +860,11 @@ export default async function compute(
   }
   layout.flexGrow = typeof style.flexGrow === 'undefined' ? 0 : style.flexGrow
   layout.flexShrink =
-    typeof style.flexShrink === 'undefined' ? 1 : style.flexShrink
+    typeof style.flexShrink === 'undefined'
+      ? legacy.flexShrink === 0
+        ? 0
+        : 1
+      : style.flexShrink
 
   if (typeof style.maxHeight !== 'undefined') {
     layout.maxHeight = asSize(style.maxHeight, 'maxHeight', onStyleError)
@@ -833,6 +877,11 @@ export default async function compute(
   }
   if (typeof style.minWidth !== 'undefined') {
     layout.minWidth = asSize(style.minWidth, 'minWidth', onStyleError)
+  }
+  // Like in Yoga, flex items have no automatic minimum size.
+  if (legacy.minSize === 0) {
+    layout.minWidth ??= 0
+    layout.minHeight ??= 0
   }
 
   // `visible` and `clip` don't make the box a scroll container, so with a
@@ -893,6 +942,14 @@ export default async function compute(
   // A side without a border style has no width. The width defaults to
   // `medium`, and the color to the current color.
   for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+    // Like in Satori 0.29, a border with a width and no style is solid.
+    if (
+      legacy.borderStyle === 'solid' &&
+      style[`border${side}Style`] === undefined &&
+      style[`border${side}Width`]
+    ) {
+      style[`border${side}Style`] = 'solid'
+    }
     const lineStyle = style[`border${side}Style`]
     if (!lineStyle || lineStyle === 'none' || lineStyle === 'hidden') {
       style[`border${side}Width`] = 0
@@ -950,7 +1007,7 @@ export default async function compute(
       // Moved after the layout, see `getStickyOffset()`.
       sticky: 'sticky',
     },
-    'static',
+    legacy.position === 'relative' ? 'relative' : 'static',
     'position'
   )
   style.position = position
