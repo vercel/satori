@@ -142,7 +142,13 @@ function tessellate(svg: string, m: Mat4, bounds: Box, id: string) {
   }
   const triangles = triangulate(area, grid[0], grid[1])
 
-  let clipPaths = ''
+  // Each triangle is drawn through a mask, not a clip path: renderers
+  // antialias clip paths even with `crispEdges` (Chrome does), so two
+  // triangles meeting exactly would each cover half of the pixels on their
+  // shared edge, leaving a seam that the background shows through. The shape
+  // in a mask is painted, where `crispEdges` is honored, so every pixel
+  // belongs to exactly one triangle: no seams, and nothing is drawn twice.
+  let masks = ''
   let pieces = ''
   triangles.forEach((triangle, i) => {
     const projected = triangle.map(project)
@@ -150,20 +156,32 @@ function tessellate(svg: string, m: Mat4, bounds: Box, id: string) {
     if (projected.some((point) => !(point.w > 0))) return
 
     // Element IDs never contain `_`, so these can't collide with them.
-    const clipPathId = `${id}_${i}`
-    clipPaths += buildXMLString(
-      'clipPath',
-      { id: clipPathId },
+    const maskId = `${id}_${i}`
+    const xs = projected.map((point) => point[0])
+    const ys = projected.map((point) => point[1])
+    const x = Math.floor(Math.min(...xs)) - 1
+    const y = Math.floor(Math.min(...ys)) - 1
+    masks += buildXMLString(
+      'mask',
+      {
+        id: maskId,
+        maskUnits: 'userSpaceOnUse',
+        x,
+        y,
+        width: Math.ceil(Math.max(...xs)) + 1 - x,
+        height: Math.ceil(Math.max(...ys)) + 1 - y,
+      },
       buildXMLString('path', {
         d: `M${projected
-          .map(([x, y]) => `${format(x)},${format(y)}`)
+          .map(([px, py]) => `${format(px)},${format(py)}`)
           .join('L')}Z`,
+        fill: '#fff',
         'shape-rendering': 'crispEdges',
       })
     )
     pieces += buildXMLString(
       'g',
-      { 'clip-path': `url(#${clipPathId})` },
+      { mask: `url(#${maskId})` },
       buildXMLString('use', {
         href: `#${id}`,
         transform: `matrix(${affine(triangle, projected)
@@ -174,7 +192,7 @@ function tessellate(svg: string, m: Mat4, bounds: Box, id: string) {
   })
 
   return (
-    buildXMLString('defs', {}, buildXMLString('g', { id }, svg) + clipPaths) +
+    buildXMLString('defs', {}, buildXMLString('g', { id }, svg) + masks) +
     pieces
   )
 }

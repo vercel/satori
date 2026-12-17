@@ -1,5 +1,5 @@
 import { readFileSync } from 'fs'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 export default defineConfig({
   plugins: [
@@ -18,6 +18,8 @@ export default defineConfig({
     },
   ],
   test: {
+    // The playground is a separate app, whose `spec.ts` route isn't a test.
+    exclude: [...configDefaults.exclude, 'playground/**'],
     coverage: {
       reporter: ['text', 'json', 'html'],
     },

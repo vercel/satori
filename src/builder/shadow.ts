@@ -141,10 +141,12 @@ export function boxShadow(
       shadowStyle.spreadRadius = -shadowStyle.spreadRadius
     }
 
-    // Expand the area for the filter to prevent it from cutting off.
-    const grow =
-      (shadowStyle.blurRadius * shadowStyle.blurRadius) / 4 +
-      (shadowStyle.spreadRadius || 0)
+    // Expand the area for the filter to prevent it from cutting off. The blur
+    // is a Gaussian with a standard deviation of half the blur radius, which
+    // draws nothing visible past 4 standard deviations. A larger area costs
+    // more to filter, and once it's many times the image, resvg panics on it
+    // inside a clip path or mask.
+    const grow = shadowStyle.blurRadius * 2 + (shadowStyle.spreadRadius || 0)
 
     const left = Math.min(
       -grow - (shadowStyle.inset ? shadowStyle.offsetX : 0),
