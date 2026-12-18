@@ -39,6 +39,7 @@
     "@types/pdfkit": "^0.12.7",
     "@types/react-dom": "^18.0.6",
     "@types/svg-to-pdfkit": "^0.1.0",
+    "esbuild": "^0.18.10",
     "regenerator": "link:@babel/runtime/regenerator"
   }
 }

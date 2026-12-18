@@ -374,26 +374,34 @@ function HTMLPreview({
   const ref = useCallback((node: HTMLIFrameElement | null) => {
     const doc = node?.contentWindow?.document
     if (!doc) return
+    // Satori reads `tw`; browsers need it as `class`. The play CDN only
+    // generates the classes it sees change after it loads, so wait for it.
+    let ready = false
+    const update = () => {
+      if (!ready) return
+      doc.querySelectorAll('[tw]').forEach((el) => {
+        el.setAttribute('class', el.getAttribute('tw') || '')
+        el.setAttribute('data-tw', '')
+        el.removeAttribute('tw')
+      })
+    }
     const script = doc.createElement('script')
     script.src = 'https://cdn.tailwindcss.com'
     script.addEventListener('load', () => {
       const config = doc.createElement('script')
-      // No preflight: it would change CSS defaults like `box-sizing`, which
-      // Satori follows, so the two previews would differ.
+      // No preflight, which would change every element: Satori only gives
+      // elements with `tw` its defaults, see `[data-tw]` below.
       config.text = `tailwind.config = { corePlugins: { preflight: false }, plugins: [{ handler({ addBase }) { addBase({ html: { 'line-height': 1.2 } }) } }] }`
       doc.head.appendChild(config)
+      ready = true
+      update()
     })
     doc.head.appendChild(script)
-    // Satori reads `tw`; browsers need it as `class`.
-    const update = () => {
-      doc.querySelectorAll('[tw]').forEach((el) => {
-        el.setAttribute('class', el.getAttribute('tw') || '')
-        el.removeAttribute('tw')
-      })
-    }
     new MutationObserver(update).observe(doc.body, {
       childList: true,
       subtree: true,
+      attributes: true,
+      attributeFilter: ['tw'],
     })
     setBody(doc.body)
   }, [])
@@ -409,7 +417,7 @@ function HTMLPreview({
 @font-face{font-family:Geist;font-weight:400;src:url('/geist-400-normal.ttf') format('truetype')}
 @font-face{font-family:Geist;font-weight:700;src:url('/geist-700-normal.ttf') format('truetype')}
 @font-face{font-family:'Geist Mono';font-weight:400;src:url('/geist-mono-400-normal.ttf') format('truetype')}
-html,body{height:100%;margin:0}body{tab-size:8;font-family:Geist,sans-serif;overflow:hidden;background:#fff}`,
+html,body{height:100%;margin:0}:where([data-tw]){box-sizing:border-box;border-width:0;border-style:solid}body{tab-size:8;font-family:Geist,sans-serif;overflow:hidden;background:#fff}`,
                 }}
               />
               {Element ? <Element /> : null}
