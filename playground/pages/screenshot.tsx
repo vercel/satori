@@ -142,21 +142,23 @@ export default function Screenshot() {
       <Head>
         <title>Satori Screenshot</title>
       </Head>
-      <nav>
-        <h1>
-          <svg viewBox='0 0 75 65' fill='#000' height='12'>
+      <header className='topbar'>
+        <a className='brand' href='/'>
+          <svg viewBox='0 0 75 65' fill='currentColor' height='16'>
             <title>Vercel</title>
             <path d='M37.59.25l36.95 64H.64l36.95-64z'></path>
           </svg>
-          Satori Screenshot
-          <span className={styles.badge}>development only</span>
-        </h1>
-        <ul>
-          <li>
-            <a href='/'>Playground</a>
-          </li>
-        </ul>
-      </nav>
+          <span className='brand-slash' aria-hidden='true'>
+            /
+          </span>
+          <span className='brand-name'>Satori</span>
+          <span className='brand-product'>Screenshot</span>
+        </a>
+        <span className={styles.badge}>development only</span>
+        <nav className='topnav'>
+          <a href='/'>Playground</a>
+        </nav>
+      </header>
       <main className={styles.main}>
         <form className={styles.form} onSubmit={submit}>
           <input

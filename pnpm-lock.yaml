@@ -202,6 +202,9 @@ importers:
       '@types/svg-to-pdfkit':
         specifier: ^0.1.0
         version: 0.1.0
+      esbuild:
+        specifier: ^0.18.10
+        version: 0.18.10
       regenerator:
         specifier: link:@babel/runtime/regenerator
         version: link:@babel/runtime/regenerator

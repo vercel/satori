@@ -68,7 +68,7 @@
   "scripts": {
     "prepare": "husky install",
     "dev": "node scripts/vendor-layout-crates.mjs && turbo run dev --filter=satori",
-    "dev:default": "NODE_ENV=development tsup src/index.ts --watch --ignore-watch playground",
+    "dev:default": "NODE_ENV=development tsup --watch --ignore-watch playground",
     "dev:playground": "node scripts/vendor-layout-crates.mjs && turbo run dev --filter=satori --filter=satori-playground",
     "build:wasm": "node scripts/vendor-layout-crates.mjs && turbo run build --filter=satori-layout",
     "build": "node scripts/vendor-layout-crates.mjs && turbo run build --filter=satori",
