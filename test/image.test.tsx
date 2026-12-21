@@ -1310,3 +1310,67 @@ describe('Image error reporting', () => {
     expect(output).toContain('text/html')
   })
 })
+
+describe('SVG images', () => {
+  // The data of the 1x1 PNG that the mocked `fetch` returns.
+  const PNG_DATA = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'
+  const count = (svg: string) => svg.split(PNG_DATA).length - 1
+
+  it('should draw the images of an SVG when another render starts', async () => {
+    const mockedFetch = globalThis.fetch
+    let releaseSlowImage: () => void
+    const slowImage = new Promise<void>((r) => (releaseSlowImage = r))
+    let svgImageLoaded: () => void
+    const svgImage = new Promise<void>((r) => (svgImageLoaded = r))
+    ;(globalThis as any).fetch = async (url: string, init) => {
+      if (url.includes('concurrent-slow')) await slowImage
+      const response = await mockedFetch(url, init)
+      if (url.includes('concurrent-svg')) setTimeout(svgImageLoaded)
+      return response
+    }
+
+    const first = satori(
+      <div style={{ display: 'flex' }}>
+        <img
+          src='https://example.com/concurrent-slow.png'
+          width={10}
+          height={10}
+        />
+        <svg width={10} height={10} viewBox='0 0 10 10'>
+          <image
+            href='https://example.com/concurrent-svg.png'
+            width={10}
+            height={10}
+          />
+        </svg>
+      </div>,
+      { width: 20, height: 10, fonts }
+    )
+    // Another render starts while the first one is loading its images.
+    await svgImage
+    await satori(<div>other</div>, { width: 10, height: 10, fonts })
+    releaseSlowImage()
+
+    expect(count(await first)).toBe(2)
+  })
+
+  it('should load the image of an SVG with a variable in its href', async () => {
+    const svg = await satori(
+      <div
+        style={
+          {
+            display: 'flex',
+            '--image': 'https://example.com/from-variable.png',
+          } as any
+        }
+      >
+        <svg width={10} height={10} viewBox='0 0 10 10'>
+          <image href='var(--image)' width={10} height={10} />
+        </svg>
+      </div>,
+      { width: 10, height: 10, fonts }
+    )
+    expect(count(svg)).toBe(1)
+    expect(requests).toContain('https://example.com/from-variable.png')
+  })
+})
