@@ -192,6 +192,51 @@ function getSVGVariables(style: unknown, inherited: CSSVariables) {
     : inherited
 }
 
+/** The data URIs of the images of an SVG, by the `href` of `<image>`. */
+type SVGImages = Map<string, string | undefined>
+
+/**
+ * Loads the images of the `<image>` elements of an SVG, by their `href` with
+ * its variables, as the SVG is then serialized synchronously. They're usually
+ * in the cache already, as they're loaded before layout.
+ */
+async function resolveSVGImages(
+  node: ReactNode,
+  inheritedVariables: CSSVariables
+): Promise<SVGImages> {
+  const hrefs = new Set<string>()
+  const walk = (element: ReactNode, inherited: CSSVariables) => {
+    if (!element || typeof element !== 'object') return
+    if (Array.isArray(element)) {
+      for (const child of element) walk(child, inherited)
+      return
+    }
+    const { children, style, href, xlinkHref } =
+      (element as ReactElement).props || {}
+    const variables = getSVGVariables(style, inherited)
+    if ((element as ReactElement).type === 'image') {
+      for (const value of [href, xlinkHref]) {
+        const resolved = resolveSVGVariables(value, variables)
+        if (resolved !== undefined && resolved !== null && resolved !== '') {
+          hrefs.add(String(resolved))
+        }
+      }
+    }
+    walk(children, variables)
+  }
+  walk(node, inheritedVariables)
+
+  const images: SVGImages = new Map()
+  await Promise.all(
+    Array.from(hrefs, async (href) => {
+      // Loaded before layout, unless another render cleared the cache since.
+      const data = cache.get(href) ?? (await resolveImageData(href))
+      images.set(href, data[0])
+    })
+  )
+  return images
+}
+
 function translateSVGNodeToSVGString(
   node:
     | ReactElement
@@ -201,7 +246,8 @@ function translateSVGNodeToSVGString(
   inheritedColor: string,
   convertColors: boolean,
   inheritedVariables: CSSVariables = {},
-  text?: SVGTextContext
+  text?: SVGTextContext,
+  images?: SVGImages
 ): string {
   if (!node) return ''
   if (Array.isArray(node)) {
@@ -212,7 +258,8 @@ function translateSVGNodeToSVGString(
           inheritedColor,
           convertColors,
           inheritedVariables,
-          text
+          text,
+          images
         )
       )
       .join('')
@@ -285,7 +332,8 @@ function translateSVGNodeToSVGString(
       currentColor,
       convertColors,
       variables,
-      text
+      text,
+      images
     )
   }
 
@@ -314,14 +362,18 @@ function translateSVGNodeToSVGString(
             convertColors
           )
         ),
-      }
-    )
+      },
+      images
+    ),
+    undefined,
+    images
   )
 }
 
 /**
  * Serializes an element of an SVG with its attributes and style, without the
- * ones that `skip` returns `true` for.
+ * ones that `skip` returns `true` for. The `href` of `<image>` elements is
+ * replaced with the data of the image in `images`.
  */
 function serializeSVGElement(
   type: string,
@@ -331,7 +383,8 @@ function serializeSVGElement(
   currentColor: string,
   convertColors: boolean,
   content: string,
-  skip?: (name: string) => boolean
+  skip?: (name: string) => boolean,
+  images?: SVGImages
 ) {
   const attrs: Record<string, unknown> = {}
   for (const [k, value] of Object.entries(restProps)) {
@@ -345,7 +398,7 @@ function serializeSVGElement(
     )
 
     if ((k === 'href' || k === 'xlinkHref') && type === 'image') {
-      resolvedValue = cache.get(resolvedValue as string)[0]
+      resolvedValue = images?.get(String(withVariables))
     }
     if (k === 'd' && typeof resolvedValue === 'string') {
       resolvedValue = normalizePathData(resolvedValue)
@@ -440,7 +493,9 @@ export async function preProcessNode(
     } else if (typeof _node === 'object') {
       if (_node.type === 'image') {
         const imageSrc = _node.props.href || _node.props.xlinkHref
-        if (imageSrc) {
+        // With variables, it's loaded when the SVG is drawn, see
+        // `resolveSVGImages`.
+        if (imageSrc && !String(imageSrc).includes('var(')) {
           if (set.has(imageSrc)) {
             // do nothing
           } else {
@@ -539,6 +594,7 @@ export async function SVGNodeToImage(
     }
   }
 
+  const images = await resolveSVGImages(children, variables)
   const serializedSVG = buildXMLString(
     'svg',
     attrs,
@@ -556,7 +612,8 @@ export async function SVGNodeToImage(
             convertColors
           )
         ),
-      }
+      },
+      images
     )
   )
 
