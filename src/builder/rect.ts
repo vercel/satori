@@ -1,3 +1,4 @@
+import { inlineSVGImage } from '../handler/preprocess.js'
 import type { ParsedTransformOrigin } from '../transform-origin.js'
 
 import backgroundImage, { getBoxArea } from './background-image.js'
@@ -580,13 +581,13 @@ export default async function rect(
     // An image without an area draws nothing, and renderers like librsvg
     // fail to draw it.
     if (imageWidth > 0 && imageHeight > 0) {
-      shape += buildXMLString('image', {
+      const box = {
         x: imageX,
         y: imageY,
         width: imageWidth,
         height: imageHeight,
-        href: src,
-        preserveAspectRatio,
+      }
+      const placement = {
         transform: matrix ? matrix : undefined,
         'clip-path': style.transform
           ? imageBorderRadius
@@ -598,7 +599,21 @@ export default async function rect(
           : miId
           ? `url(#${miId})`
           : `url(#satori_om-${id})`,
-      })
+      }
+      // Only inline SVGs have a `svgAspectRatio`. The edges of a transformed one
+      // are antialiased differently, so it stays an image.
+      const inlineSVG =
+        svgAspectRatio && !matrix
+          ? inlineSVGImage(src, { ...box, preserveAspectRatio })
+          : undefined
+      shape += inlineSVG
+        ? buildXMLString('g', placement, inlineSVG)
+        : buildXMLString('image', {
+            ...box,
+            href: src,
+            preserveAspectRatio,
+            ...placement,
+          })
     }
   }
 

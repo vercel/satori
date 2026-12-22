@@ -161,12 +161,12 @@ describe('select', () => {
         </select>
       </div>
     )
-    expect((await render(page())).svg).toContain('<image')
+    expect((await render(page())).svg).toContain('<svg x=')
     expect((await render(page({ appearance: 'none' }))).svg).not.toContain(
-      '<image'
+      '<svg x='
     )
     expect(
       (await render(page({ WebkitAppearance: 'none' }))).svg
-    ).not.toContain('<image')
+    ).not.toContain('<svg x=')
   })
 })
