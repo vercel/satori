@@ -620,7 +620,7 @@ export async function paginate(
               fill.bottom,
               fill.color ?? 'none',
               wantDebug(options) ? packed.root : null
-            ).replace('</svg>', `${marks}</svg>`),
+            ).replace(/<\/svg>\s*$/, `${marks}</svg>`),
         width: page.width,
         height: page.height,
         blank: slice.blank,

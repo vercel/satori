@@ -239,7 +239,85 @@ describe('pdf', () => {
       </div>,
       { fonts, width: 200, page: { size: [200, 120], margin: 24 } }
     )
-    expect(pages[0].svg).toContain('Head')
+    const svg = pages[0].svg
+    expect(svg).toContain('Head')
+    expect(svg.indexOf('Head')).toBeGreaterThan(svg.lastIndexOf('</g>'))
+  })
+
+  it('dests fragment links to the named element page', async () => {
+    const bytes = await pdf(
+      <div style={{ fontSize: 16 }}>
+        <a href='#section'>Go</a>
+        <div style={{ height: 80, breakBefore: 'page' }} />
+        <div id='section'>Here</div>
+      </div>,
+      {
+        fonts,
+        page: { size: [200, 80], margin: 0 },
+        width: 200,
+        meta,
+        ua: false,
+      }
+    )
+    const text = decode(bytes)
+    const kids =
+      text
+        .match(/\/Type \/Pages \/Kids \[([^\]]+)\]/)?.[1]
+        .match(/(\d+) 0 R/g)
+        ?.map((m) => m.split(' ')[0]) ?? []
+    const linkDest = text.match(
+      /\/Subtype \/Link[\s\S]{0,500}\/Dest \[(\d+) 0 R/
+    )?.[1]
+    expect(kids.length).toBeGreaterThan(1)
+    expect(linkDest).not.toBe(kids[0])
+    expect(kids).toContain(linkDest)
+  })
+
+  it('waits for drain with the destination as this', async () => {
+    const chunks: Uint8Array[] = []
+    let thisOk = false
+    const sink = {
+      write(chunk: Uint8Array) {
+        chunks.push(chunk)
+        return false
+      },
+      once(this: { write: unknown }, event: string, listener: () => void) {
+        if (event === 'drain') {
+          thisOk = this.write === sink.write
+          queueMicrotask(listener)
+        }
+      },
+    }
+    await pdf(<div>Drain</div>, {
+      fonts,
+      page: { size: [120, 80], margin: 0 },
+      width: 120,
+      meta,
+      ua: false,
+      destination: sink,
+    })
+    expect(thisOk).toBe(true)
+    expect(chunks.length).toBeGreaterThan(0)
+  })
+
+  it('encodes SVG text as Identity-H CIDs', async () => {
+    const bytes = await pdf(
+      <div>
+        <style>{`@page { size: 200px 120px; margin: 24px; @top-center { content: "Head"; } }`}</style>
+        <div>body</div>
+      </div>,
+      {
+        fonts,
+        page: { size: [200, 120], margin: 24 },
+        width: 200,
+        meta,
+        ua: false,
+        embedFont: false,
+      }
+    )
+    const text = decode(bytes)
+    expect(text).toMatch(/<0048006500610064>/)
+    expect(text).not.toMatch(/\(Head\) Tj/)
   })
 
   it('is byte-stable with a fixed creation date', async () => {

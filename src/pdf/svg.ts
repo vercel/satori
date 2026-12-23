@@ -20,6 +20,17 @@ import { pdfInterpolate } from '../parser/image-rendering.js'
 
 const PT = 72 / 96
 
+/** UTF-16BE hex for Identity-H Tj. JS strings are UTF-16, so this keeps surrogates. */
+function overlayHex(s: string) {
+  let h = ''
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    h += (c >> 8).toString(16).padStart(2, '0')
+    h += (c & 255).toString(16).padStart(2, '0')
+  }
+  return h
+}
+
 export type PdfXObject = {
   name: string
   width: number
@@ -2234,17 +2245,12 @@ export function svgToContent(
       const size = Number(attrOrStyle(el, 'font-size') || 16)
       const p = apply([n(el, 'x'), n(el, 'y')], m)
       const text = el.textContent || ''
-      let escaped = ''
-      for (const ch of text) {
-        if (ch === '\\' || ch === '(' || ch === ')') escaped += '\\'
-        escaped += ch
-      }
       ops.push(
         'BT',
         fill,
         `/F1 ${pt(size)} Tf`,
         `1 0 0 1 ${X(p[0])} ${Y(p[1])} Tm`,
-        `(${escaped}) Tj`,
+        `<${overlayHex(text)}> Tj`,
         'ET'
       )
     }

@@ -127,11 +127,10 @@ function openDestination(dest: PdfDestination): {
   return {
     write: async (chunk) => {
       const ok = dest.write(chunk)
-      const once = dest.once
-      if (ok === false && typeof once === 'function') {
+      if (ok === false && typeof dest.once === 'function') {
         await new Promise<void>((resolve, reject) => {
-          once('drain', () => resolve())
-          once('error', (err: unknown) =>
+          dest.once!('drain', () => resolve())
+          dest.once!('error', (err: unknown) =>
             reject(err instanceof Error ? err : new Error(String(err)))
           )
         })
@@ -254,6 +253,7 @@ export async function writePdf(
   const pageIds: number[] = []
   const contentIds: number[] = []
   const annotIds: number[][] = []
+  const pendingDests: { id: number; rect: string; href: string }[] = []
 
   const date = meta.creationDate || new Date('2026-01-01T00:00:00Z')
   w.obj(
@@ -318,17 +318,19 @@ export async function writePdf(
       const x = link.left * s
       const y = ph - bottom * s
       const href = String(link.props.href)
-      const dest = href.startsWith('#')
-        ? `/Dest [${pageIds[0]} 0 R /XYZ 0 ${ph} 0]`
-        : `/A << /S /URI /URI ${await pdfLit(href)} >>`
-      w.obj(
-        id,
-        `<< /Type /Annot /Subtype /Link /Rect [${x} ${y} ${
-          x + Math.max(link.width, 4) * s
-        } ${ph - top * s}] /Border [0 0 0] ${dest} /Contents ${await pdfLit(
-          href
-        )} >>`
-      )
+      const rect = `${x} ${y} ${x + Math.max(link.width, 4) * s} ${
+        ph - top * s
+      }`
+      if (href.startsWith('#')) {
+        pendingDests.push({ id, rect, href })
+      } else {
+        w.obj(
+          id,
+          `<< /Type /Annot /Subtype /Link /Rect [${rect}] /Border [0 0 0] /A << /S /URI /URI ${await pdfLit(
+            href
+          )} >> /Contents ${await pdfLit(href)} >>`
+        )
+      }
     }
     const s = 72 / 96
     const ox = page.originX ?? 0
@@ -469,6 +471,21 @@ export async function writePdf(
     }
     const p0 = pages[0]
     return `[${pageIds[0]} 0 R /XYZ 0 ${(p0 ? p0.height : 0) * (72 / 96)} 0]`
+  }
+  for (const pending of pendingDests) {
+    const name = pending.href.slice(1)
+    const target = nodes.find((n) => n.props?.id === name)
+    const dest = target
+      ? destOf(target)
+      : `[${pageIds[0]} 0 R /XYZ 0 ${(pages[0]?.height ?? 0) * (72 / 96)} 0]`
+    w.obj(
+      pending.id,
+      `<< /Type /Annot /Subtype /Link /Rect [${
+        pending.rect
+      }] /Border [0 0 0] /Dest ${dest} /Contents ${await pdfLit(
+        pending.href
+      )} >>`
+    )
   }
   const headingLevel = (n: SatoriNode) => {
     const t = String(n.type).toLowerCase()

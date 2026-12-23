@@ -31,6 +31,7 @@ interface RawRule {
   l?: string[]
   p?: string
   g?: string
+  mg?: string
   b?: Item[]
 }
 type Item = RawRule | Declaration
@@ -539,7 +540,7 @@ function compileRules(
       const decls = (item.b ?? []).filter(Array.isArray) as Declaration[]
       const marginBoxes: PageMarginRule[] = []
       for (const nested of item.b ?? []) {
-        if (nested && typeof nested === 'object' && nested.mg) {
+        if (!Array.isArray(nested) && nested.mg) {
           marginBoxes.push({
             name: String(nested.mg),
             declarations: (nested.b ?? []).filter(
