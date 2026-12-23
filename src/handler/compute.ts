@@ -798,7 +798,10 @@ export default async function compute(
       undefined
     )
     if (layout.display === 'grid-lanes') {
-      const raw = style.flowTolerance as string | number | undefined
+      const raw = (style.flowTolerance ?? style.fitTolerance) as
+        | string
+        | number
+        | undefined
       if (raw === 'infinite' || raw === Infinity) {
         layout.flowTolerance = 'infinite'
       } else if (typeof raw === 'string' && raw.trim().endsWith('%')) {

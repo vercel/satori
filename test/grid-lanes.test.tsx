@@ -3,6 +3,14 @@ import { it, describe, expect } from 'vitest'
 import { initFonts, toImage } from './utils.js'
 import satori from '../src/index.js'
 
+declare module 'react' {
+  interface CSSProperties {
+    flowTolerance?: string | number
+    /** Taffy / older drafts. CSS Grid 3 uses `flow-tolerance`. */
+    fitTolerance?: string | number
+  }
+}
+
 const colors = [
   '#e11d48',
   '#2563eb',
@@ -146,6 +154,34 @@ describe('grid-lanes', () => {
       </div>
     )
     expect(image).toMatchImageSnapshot()
+  })
+
+  it('should treat fit-tolerance as flow-tolerance', async () => {
+    const heights = [40, 80, 50, 30]
+    const withFlow = (tolerance: {
+      flowTolerance?: string
+      fitTolerance?: string
+    }) => (
+      <div
+        style={{
+          display: 'grid-lanes',
+          width: '100%',
+          height: '100%',
+          gridTemplateColumns: '1fr 1fr 1fr',
+          gap: 8,
+          padding: 8,
+          background: '#eee',
+          ...tolerance,
+        }}
+      >
+        {heights.map((height, i) => (
+          <Cell key={i} i={i} height={height} />
+        ))}
+      </div>
+    )
+    const a = await render(withFlow({ flowTolerance: 'infinite' }))
+    const b = await render(withFlow({ fitTolerance: 'infinite' }))
+    expect(a).toEqual(b)
   })
 
   it('should support inline-grid-lanes', async () => {
