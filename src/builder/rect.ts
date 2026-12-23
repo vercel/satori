@@ -14,6 +14,8 @@ import { buildLongShadows, parseLongShadow } from '../geometry/long-shadow.js'
 import contentMask from './content-mask.js'
 import type { BackdropFilter } from '../parser/backdrop-filter.js'
 import CssDimension from '../vendor/parse-css-dimension/index.js'
+import { svgImageRendering } from '../parser/image-rendering.js'
+import { scaleImageForRendering } from './nearest-image.js'
 
 /**
  * Parse object-position value into [xOffset, yOffset] in pixels.
@@ -336,6 +338,7 @@ export default async function rect(
         transform: matrix ? matrix : undefined,
         'clip-path': style.transform ? undefined : currentClipPath,
         mask: style.transform ? undefined : maskId,
+        'image-rendering': svgImageRendering(style.imageRendering),
         style: blendModes[index]
           ? `mix-blend-mode:${blendModes[index]}`
           : undefined,
@@ -580,13 +583,22 @@ export default async function rect(
     // An image without an area draws nothing, and renderers like librsvg
     // fail to draw it.
     if (imageWidth > 0 && imageHeight > 0) {
+      const sampling = svgImageRendering(style.imageRendering)
+      const href = scaleImageForRendering(
+        src,
+        imageWidth,
+        imageHeight,
+        style.imageRendering
+      )
       shape += buildXMLString('image', {
         x: imageX,
         y: imageY,
         width: imageWidth,
         height: imageHeight,
-        href: src,
+        href,
         preserveAspectRatio,
+        'image-rendering': sampling,
+        style: sampling ? `image-rendering:${sampling}` : undefined,
         transform: matrix ? matrix : undefined,
         'clip-path': style.transform
           ? imageBorderRadius

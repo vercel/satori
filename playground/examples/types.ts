@@ -9,6 +9,8 @@ export interface Example {
   height?: number
   /** A JSX expression, or a function component, as react-live evaluates it. */
   code: string
+  /** When set, the playground opens this renderer with the example. */
+  renderType?: 'svg' | 'png' | 'pdf' | 'html'
 }
 
 export interface Category {

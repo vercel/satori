@@ -38,6 +38,8 @@ const ALIGNMENT = {
   'space-between': 7,
   'space-evenly': 8,
   'space-around': 9,
+  left: 0,
+  right: 1,
 }
 
 const FLEX_DIRECTION = {
@@ -49,7 +51,7 @@ const FLEX_DIRECTION = {
 
 const FLEX_WRAP = { nowrap: 0, wrap: 1, 'wrap-reverse': 2 }
 
-const OVERFLOW = { visible: 0, hidden: 1, clip: 2, scroll: 3 }
+const OVERFLOW = { visible: 0, hidden: 1, clip: 2, scroll: 3, auto: 1 }
 
 const FLOAT = { none: 0, left: 1, right: 2 }
 
@@ -92,8 +94,19 @@ function pushLength(
   }
 }
 
-function pushAlignment(data: number[], alignment: string | undefined) {
-  data.push(alignment === undefined ? -1 : ALIGNMENT[alignment] ?? -1)
+function taffyAlignment(alignment: string | undefined, rtl: boolean): number {
+  if (alignment === undefined) return -1
+  if (alignment === 'left') return ALIGNMENT[rtl ? 'end' : 'start']
+  if (alignment === 'right') return ALIGNMENT[rtl ? 'start' : 'end']
+  return ALIGNMENT[alignment as keyof typeof ALIGNMENT] ?? -1
+}
+
+function pushAlignment(
+  data: number[],
+  alignment: string | undefined,
+  rtl = false
+) {
+  data.push(taffyAlignment(alignment, rtl))
 }
 
 function encodeStyle(
@@ -107,7 +120,7 @@ function encodeStyle(
 
   data.push(
     DISPLAY[style.display] ?? DISPLAY.flex,
-    style.position === 'absolute' ? 1 : 0,
+    style.position === 'absolute' || style.position === 'fixed' ? 1 : 0,
     style.boxSizing === 'content-box' ? 1 : 0,
     OVERFLOW[style.overflowX] ?? 0,
     OVERFLOW[style.overflowY] ?? 0
@@ -133,12 +146,13 @@ function encodeStyle(
   }
   length(style.columnGap, 0)
   length(style.rowGap, 0)
+  const rtl = style.direction === 'rtl'
   pushAlignment(data, style.alignItems)
   pushAlignment(data, style.alignSelf)
   pushAlignment(data, style.alignContent)
-  pushAlignment(data, style.justifyItems)
-  pushAlignment(data, style.justifySelf)
-  pushAlignment(data, style.justifyContent)
+  pushAlignment(data, style.justifyItems, rtl)
+  pushAlignment(data, style.justifySelf, rtl)
+  pushAlignment(data, style.justifyContent, rtl)
   data.push(
     FLEX_DIRECTION[style.flexDirection] ?? 0,
     FLEX_WRAP[style.flexWrap] ?? 0

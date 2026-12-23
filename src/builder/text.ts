@@ -2,6 +2,7 @@ import escapeHTML from 'escape-html'
 import type { ParsedTransformOrigin } from '../transform-origin.js'
 import transform from './transform.js'
 import { buildXMLString } from '../utils.js'
+import { svgImageRendering } from '../parser/image-rendering.js'
 
 export function container(
   {
@@ -188,6 +189,7 @@ export default function buildText(
       height,
       transform: matrix || undefined,
       'clip-path': clipPathId ? `url(#${clipPathId})` : undefined,
+      'image-rendering': svgImageRendering(style.imageRendering),
     }
     const imageMarkup =
       buildXMLString('image', shapeProps) + (decorationShape || '')

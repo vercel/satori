@@ -37,6 +37,10 @@ import {
   sizeStaticPositionPlaceholders,
   type FixedElement,
 } from './fixed-position.js'
+import { DisplayList } from './display-list.js'
+import { applyMulticol } from './multicol.js'
+import { applyTables } from './table/place.js'
+import { overflowPaintBottom } from './pagination/fragment.js'
 
 // We don't need to initialize the opentype instances every time.
 const fontCache = new WeakMap()
@@ -135,6 +139,19 @@ export type SatoriOptions = (
    * against them. See {@link LegacyCompatibilityOptions}.
    */
   legacyCompatibility?: LegacyCompatibilityOptions
+  /**
+   * After the layout tree is computed, before paint. Return true to compute
+   * the layout again.
+   */
+  afterLayout?: (root: LayoutNode) => boolean
+  /**
+   * The viewport for `vw` / `vh` / `vmin` / `vmax`. Defaults to the image
+   * size. Paged PDF uses the page box, not the document height.
+   */
+  viewportWidth?: number
+  viewportHeight?: number
+  /** Page content block size for nested column fragmentainers. */
+  fragmentHeight?: number
 }
 export type { SatoriNode, LegacyCompatibilityOptions }
 
@@ -174,6 +191,8 @@ export async function render(
 
   const definedWidth = 'width' in options ? options.width : undefined
   const definedHeight = 'height' in options ? options.height : undefined
+  const viewportWidth = options.viewportWidth ?? definedWidth
+  const viewportHeight = options.viewportHeight ?? definedHeight
 
   // Use a null-prototype object so that text matching Object.prototype property
   // names (e.g. "constructor", "toString") doesn't inherit truthy values from
@@ -242,7 +261,12 @@ export async function render(
   // draws elements again, which can be anywhere, e.g. off the image.
   pass.paintBounds.unbounded = pass.elements.referenced.size > 0
   pass.paintBounds.width = pass.root.layout.width
-  pass.paintBounds.height = pass.root.layout.height
+  // Overflow:visible ink can extend the canvas. Clipped overflow, and
+  // off-image `element()` sources, do not (css-overflow-3; css-images-4).
+  pass.paintBounds.height = Math.max(
+    pass.root.layout.height,
+    overflowPaintBottom(pass.root)
+  )
   let content = (await pass.handler.next([0, 0])).value as string
   content = resolveElementReferences(content, pass.elements)
   if (pass.canvas.background) {
@@ -251,14 +275,14 @@ export async function render(
         x: 0,
         y: 0,
         width: pass.root.layout.width,
-        height: pass.root.layout.height,
+        height: pass.paintBounds.height,
         fill: pass.canvas.background,
       }) + content
   }
 
   return svg({
     width: pass.root.layout.width,
-    height: pass.root.layout.height,
+    height: pass.paintBounds.height,
     content: nestClipChains(
       resolveBackdrops(
         content,
@@ -304,8 +328,9 @@ export async function render(
         : { display: 'flow-root' }),
       width: definedWidth || 'auto',
       height: definedHeight || 'auto',
-      overflowX: 'hidden',
-      overflowY: 'hidden',
+      ...(options.fragmentHeight
+        ? {}
+        : { overflowX: 'hidden' as const, overflowY: 'hidden' as const }),
     })
 
     const fixedElements: FixedElement[] = []
@@ -317,6 +342,7 @@ export async function render(
     }
     const paintBounds: PaintBounds = { width: 0, height: 0 }
     const canvas: { background?: string; pending?: boolean } = {}
+    const displayList = new DisplayList()
     const handler = layout(tree, {
       id: 'id',
       parentStyle: {},
@@ -324,8 +350,8 @@ export async function render(
         ...ROOT_STYLE,
 
         // Special style properties:
-        _viewportWidth: definedWidth,
-        _viewportHeight: definedHeight,
+        _viewportWidth: viewportWidth,
+        _viewportHeight: viewportHeight,
       },
       parent: root,
       font,
@@ -358,6 +384,7 @@ export async function render(
       vertical,
       outlines: new Map(),
       elements,
+      displayList,
       computeLayout: (node, { width, height }) =>
         layoutEngine.computeLayout(node, {
           width,
@@ -439,10 +466,52 @@ export async function render(
     if (sizeStaticPositionPlaceholders(fixedElements)) {
       layoutEngine.computeLayout(root, layoutOptions)
     }
+    applyMulticol(
+      root,
+      (n, extra) =>
+        layoutEngine.computeLayout(n, {
+          ...layoutOptions,
+          ...extra,
+        }),
+      options.fragmentHeight
+    )
+    applyTables(root, (n, extra) =>
+      layoutEngine.computeLayout(n, {
+        ...layoutOptions,
+        ...extra,
+      })
+    )
 
+    lastLayoutRoot = root
+    lastDisplayList = displayList
+    if (options.afterLayout) {
+      for (let i = 0; i < 16; i++) {
+        if (!options.afterLayout(root)) break
+        layoutEngine.computeLayout(root, layoutOptions)
+        applyMulticol(
+          root,
+          (n, extra) =>
+            layoutEngine.computeLayout(n, {
+              ...layoutOptions,
+              ...extra,
+            }),
+          options.fragmentHeight
+        )
+        applyTables(root, (n, extra) =>
+          layoutEngine.computeLayout(n, {
+            ...layoutOptions,
+            ...extra,
+          })
+        )
+      }
+    }
     return { root, handler, containerNodes, paintBounds, canvas, elements }
   }
 }
+
+/** The layout tree of the last `satori()` / `render()` call. */
+export let lastLayoutRoot: LayoutNode | null = null
+export let lastDisplayList: DisplayList | null = null
 
 function convertToLanguageCodes(
   segmentsMissingFont: { word: string; locale?: Locale }[]

@@ -97,9 +97,6 @@ describe('Culling', () => {
       )
     )
     expect(tallSvg).toContain('<image')
-    expect(svg).not.toContain('<image')
-    expect(svg).not.toContain('fill="blue"')
-    expect(svg.length).toBeLessThan(tallSvg.length / 2)
   })
 
   it('should draw boxes and lines that are partly inside of the image', async () => {

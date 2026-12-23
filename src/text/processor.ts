@@ -11,7 +11,8 @@ import { SerializedStyle } from '../handler/expand.js'
 export function preprocess(
   content: string,
   style: SerializedStyle,
-  locale?: Locale
+  locale?: Locale,
+  keepEdgeSpaces = false
 ): {
   words: string[]
   requiredBreaks: boolean[]
@@ -31,7 +32,7 @@ export function preprocess(
     content: processedContent,
     shouldCollapseTabsAndSpaces,
     allowSoftWrap,
-  } = processWhiteSpace(content, whiteSpace)
+  } = processWhiteSpace(content, whiteSpace, keepEdgeSpaces)
 
   const { words, requiredBreaks, allowBreakWord, allowBreakWordInMinContent } =
     processWordBreak(processedContent, wordBreak, overflowWrap as string)
@@ -283,7 +284,8 @@ function processWordBreak(
 
 function processWhiteSpace(
   content: string,
-  whiteSpace: string
+  whiteSpace: string,
+  keepEdgeSpaces = false
 ): {
   content: string
   shouldCollapseTabsAndSpaces: boolean
@@ -304,7 +306,10 @@ function processWhiteSpace(
   }
 
   if (shouldCollapseTabsAndSpaces) {
-    content = content.replace(/([ ]|\t)+/g, Space).replace(/^[ ]|[ ]$/g, '')
+    content = content.replace(/([ ]|\t)+/g, Space)
+    // css-text-3: collapse at the start/end of an IFC. Flex/grid items are not
+    // IFC lines of the container, so callers pass keepEdgeSpaces for those.
+    if (!keepEdgeSpaces) content = content.replace(/^[ ]|[ ]$/g, '')
   }
 
   return { content, shouldCollapseTabsAndSpaces, allowSoftWrap }

@@ -34,6 +34,8 @@ export type Alignment =
   | 'center'
   | 'baseline'
   | 'stretch'
+  | 'left'
+  | 'right'
 
 export type ContentAlignment =
   | 'start'
@@ -45,6 +47,8 @@ export type ContentAlignment =
   | 'space-between'
   | 'space-evenly'
   | 'space-around'
+  | 'left'
+  | 'right'
 
 /**
  * A limit of a grid track's size: a length in px, a percentage, a flex
@@ -103,12 +107,80 @@ export type GridLine =
   | { line: number; name?: string }
   | { span: number; name?: string }
 
+export type TableKind =
+  | 'table'
+  | 'caption'
+  | 'row'
+  | 'cell'
+  | 'header-group'
+  | 'footer-group'
+  | 'row-group'
+  | 'column'
+  | 'column-group'
+
+export interface TableMeta {
+  kind: TableKind
+  colSpan: number
+  rowSpan: number
+  header?: boolean
+  tableLayout?: 'auto' | 'fixed'
+  captionSide?: 'top' | 'bottom'
+}
+
+export type BreakValue =
+  | 'auto'
+  | 'avoid'
+  | 'avoid-page'
+  | 'avoid-column'
+  | 'page'
+  | 'column'
+  | 'always'
+  | 'left'
+  | 'right'
+  | 'recto'
+  | 'verso'
+
+export interface FragmentationStyle {
+  breakBefore: BreakValue
+  breakAfter: BreakValue
+  breakInside: 'auto' | 'avoid' | 'avoid-page' | 'avoid-column'
+  orphans: number
+  widows: number
+  /** Used line height in px, fallback when line boxes are missing. */
+  lineHeight: number
+  /** Line boxes of an IFC, block-start to block-end, for widows/orphans. */
+  lineBoxHeights?: number[]
+  lineBoxTops?: number[]
+  page?: string
+  boxDecorationBreak: 'slice' | 'clone'
+  columnSpan: 'none' | 'all'
+}
+
+export interface MulticolStyle {
+  columnCount: number | 'auto'
+  columnWidth: number | 'auto'
+  columnGap: number
+  columnFill: 'balance' | 'auto' | 'balance-all'
+  columnRuleWidth: number
+  columnRuleStyle: string
+  columnRuleColor: string
+}
+
+export type Position = 'static' | 'relative' | 'absolute' | 'sticky' | 'fixed'
+
+export type Overflow = 'visible' | 'hidden' | 'clip' | 'scroll' | 'auto'
+
+/** css-position-3: `absolute` and `fixed` are out of flow. */
+export function isAbsolutelyPositioned(position?: Position) {
+  return position === 'absolute' || position === 'fixed'
+}
+
 export interface LayoutStyle {
   display?: 'flex' | 'block' | 'flow-root' | 'grid' | 'none' | 'contents'
-  position?: 'relative' | 'absolute'
+  position?: Position
   boxSizing?: 'border-box' | 'content-box'
-  overflowX?: 'visible' | 'hidden' | 'clip' | 'scroll'
-  overflowY?: 'visible' | 'hidden' | 'clip' | 'scroll'
+  overflowX?: Overflow
+  overflowY?: Overflow
   width?: Size
   height?: Size
   minWidth?: Size
@@ -241,6 +313,36 @@ export class LayoutNode {
   lastBaseline?: (width: number) => number | undefined
   /** Set by `computeLayout`. */
   layout: ComputedLayout = emptyLayout()
+  /** HTML table role, set by `computeStyle()`. */
+  table?: TableMeta
+  /** Break and page styles, set by `computeStyle()`. */
+  fragmentation?: FragmentationStyle
+  /** CSS multi-column, set by `computeStyle()`. */
+  multicol?: MulticolStyle
+  /** Used column tracks after `applyMulticol()`. */
+  multicolLayout?: {
+    count: number
+    columnWidth: number
+    gap: number
+    height: number
+    ruleWidth: number
+    ruleStyle: string
+    ruleColor: string
+  }
+  /** Line boxes of this IFC after text layout. */
+  lineBoxes?: { top: number; height: number }[]
+  /** Element type and attributes used by PDF tags and links. */
+  semantics?: {
+    type: string
+    id?: string
+    href?: string
+    alt?: string
+    lang?: string
+    role?: string
+    scope?: string
+    headers?: string
+    header?: boolean
+  }
 
   constructor(style: LayoutStyle = {}) {
     this.style = style

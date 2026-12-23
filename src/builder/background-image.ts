@@ -10,6 +10,7 @@ import { buildLinearGradient } from './gradient/linear.js'
 import { buildRadialGradient } from './gradient/radial.js'
 import { buildConicGradient } from './gradient/conic.js'
 import { isColor } from '../parser/color.js'
+import { svgImageRendering } from '../parser/image-rendering.js'
 
 interface Background {
   attachment?: string
@@ -371,6 +372,9 @@ export default async function backgroundImage(
             height: resolvedHeight,
             preserveAspectRatio: 'none',
             href: src,
+            'image-rendering': svgImageRendering(
+              inheritableStyle.imageRendering
+            ),
           })
     ),
   ]

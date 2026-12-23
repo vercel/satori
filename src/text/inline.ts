@@ -16,7 +16,12 @@ import {
 } from '../font.js'
 import type FontLoader from '../font.js'
 import type { Locale } from '../language.js'
-import { LayoutNode, type FloatExclusion } from '../layout-engine/index.js'
+import {
+  isAbsolutelyPositioned,
+  LayoutNode,
+  type FloatExclusion,
+} from '../layout-engine/index.js'
+import { overlayAffine } from '../builder/transform.js'
 import {
   buildXMLString,
   lengthToNumber,
@@ -68,6 +73,7 @@ export interface InlineEnv {
   graphemeImages?: Record<string, string>
   /** The scale that layouts are rounded at, see `roundUpToLayout()`. */
   pointScaleFactor?: number
+  displayList?: import('../display-list.js').DisplayList
   /** Lays out a tree, used for atomic inlines. */
   computeLayout: (
     root: LayoutNode,
@@ -323,12 +329,14 @@ export class InlineFormatting {
       })
     }
     this.removeIfCollapsed()
+    this.paragraph?.seal()
     this.paragraph = null
   }
 
   /** The end of the content of the container. */
   end() {
     this.removeIfCollapsed()
+    this.paragraph?.seal()
   }
 
   /**
@@ -398,8 +406,21 @@ export class Paragraph {
     }
   }
 
+  private sealed = false
+
+  /**
+   * After every run is in the paragraph. `isSimple()` is false until then, so
+   * a leading text run does not lock the simple path before `<em>` and other
+   * inlines are added.
+   */
+  seal() {
+    this.sealed = true
+    this.simple = undefined
+  }
+
   /** Whether the paragraph is only text directly in the container. */
   isSimple() {
+    if (!this.sealed) return false
     if (this.simple === undefined) {
       const first = this.items[0]
       this.simple =
@@ -1232,10 +1253,6 @@ export class Paragraph {
     exclusions: FloatExclusion[] = [],
     minContent = false
   ) {
-    if (this.simple?.delegate) {
-      // Measured by the delegate.
-      return { width: 0, height: 0 }
-    }
     this.exclusions = exclusions
     const { width: measuredWidth, height } = this.flow(
       width,
@@ -1244,6 +1261,14 @@ export class Paragraph {
     )
     const first = this.lines[0]
     const last = this.lines[this.lines.length - 1]
+    this.node.lineBoxes = this.lines.map((line) => ({
+      top: line.top,
+      height: line.height,
+    }))
+    if (this.node.fragmentation) {
+      this.node.fragmentation.lineBoxHeights = this.lines.map((l) => l.height)
+      this.node.fragmentation.lineBoxTops = this.lines.map((l) => l.top)
+    }
     return {
       width: roundUpToLayout(
         measuredWidth,
@@ -1584,6 +1609,22 @@ export class Paragraph {
           boldPath += svg.boldPath
           if (band && svg.boxes) glyphBoxes = glyphBoxes.concat(svg.boxes)
         }
+        if (
+          this.env.displayList &&
+          (isImage(part) || part.replace(/(\t)+/g, ''))
+        ) {
+          const oy = snapToDevicePixels(baseline, this.env.pointScaleFactor)
+          this.env.displayList.push({
+            t: 'text',
+            x: pieceX,
+            y: oy,
+            size: pieceFontSize,
+            width: partWidth,
+            str: isImage(part) ? part : part.replace(/(\t)+/g, ''),
+            select: style._userSelectUsed !== 'none',
+            matrix: overlayAffine(style.transform, pieceX, oy),
+          })
+        }
         // Widths include the letter spacing after each character.
         pieceX += partWidth
       }
@@ -1775,7 +1816,7 @@ function findBaseline(node: LayoutNode): number | undefined {
   for (let i = node.children.length - 1; i >= 0; i--) {
     const child = node.children[i]
     if (
-      child.style.position === 'absolute' ||
+      isAbsolutelyPositioned(child.style.position) ||
       child.style.display === 'none' ||
       child.style.display === 'contents'
     ) {
@@ -1828,12 +1869,12 @@ export async function* buildInlineText(
         .map((word) => ({ word, locale }))
     : []
 
-  // A paragraph of the container's text only is laid out by the text engine,
-  // which doesn't wrap text around floats.
+  // After `end()`, nested inlines are in the paragraph. Start the simple
+  // text engine only then, so `<em>` is not dropped.
   let delegate: ReturnType<typeof buildTextNodes> | undefined
   if (
     paragraph.isSimple() &&
-    paragraph.simple.first === run &&
+    paragraph.simple!.first === run &&
     !paragraph.nearFloats
   ) {
     delegate = buildTextNodes(paragraph.text, {
@@ -1842,9 +1883,9 @@ export async function* buildInlineText(
       textNode: paragraph.node,
       blockParagraph: true,
     })
-    paragraph.simple.delegate = delegate
     await delegate.next()
     await delegate.next()
+    paragraph.simple!.delegate = delegate
   }
 
   const [x, y] = yield

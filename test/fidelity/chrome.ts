@@ -5,15 +5,26 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const CHROME_PATH =
-  process.env.CHROME_PATH ??
-  (process.platform === 'darwin'
-    ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-    : 'google-chrome')
+function defaultChromePath() {
+  const fromEnv = process.env.CHROME_PATH
+  if (fromEnv) return fromEnv
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+          'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+        ]
+      : process.platform === 'darwin'
+      ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+      : ['google-chrome', 'chromium-browser', 'chromium']
+  return candidates.find((p) => existsSync(p)) ?? candidates[0]
+}
+
+const CHROME_PATH = defaultChromePath()
 
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void }
 
@@ -79,6 +90,19 @@ export class Page {
       deviceScaleFactor: 1,
       mobile: false,
     })
+  }
+
+  /** Print the page to a PDF (CSS @page size when preferCSSPageSize). */
+  async printToPDF() {
+    const { data } = await this.send('Page.printToPDF', {
+      printBackground: true,
+      preferCSSPageSize: true,
+      marginTop: 0,
+      marginBottom: 0,
+      marginLeft: 0,
+      marginRight: 0,
+    })
+    return Buffer.from(data, 'base64')
   }
 
   /** A PNG screenshot of the area from the top left of the page. */

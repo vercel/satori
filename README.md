@@ -1,6 +1,6 @@
 ![Satori](.github/card.png)
 
-**Satori**: Enlightened library to convert HTML and CSS to SVG.
+**Satori**: Enlightened library to convert HTML and CSS to SVG, and to paged PDF with `satori/pdf`.
 
 > **Note**
 >
@@ -48,7 +48,7 @@ import sharp from 'sharp'
 const png = await sharp(Buffer.from(svg)).png().toBuffer()
 ```
 
-Under the hood, it handles layout calculation, font, typography and more, to generate a SVG that matches the exact same HTML and CSS in a browser.
+Under the hood, it handles layout calculation, font, typography and more, to generate a SVG that matches the exact same HTML and CSS in a browser. For paged PDF, see [PDF](#pdf).
 
 <br/>
 
@@ -202,8 +202,8 @@ Satori uses [Taffy](https://github.com/DioxusLabs/taffy) to lay out Flexbox, Gri
 
 <tr>
 <td colspan="2"><code>display</code></td>
-<td>Supported, with these differences: <code>table</code>, <code>ruby</code> and their inner values, and two-value syntax like <code>inline flow-root</code>, aren't supported and throw. Form controls have no default styles, except selects, which have the ones of Chrome.</td>
-<td></td>
+<td>Supported, with these differences: <code>table</code> and its inner values map to CSS grid (<code>&lt;table&gt;</code>, <code>&lt;thead&gt;</code>, <code>&lt;tbody&gt;</code>, <code>&lt;tfoot&gt;</code>, <code>&lt;tr&gt;</code>, <code>&lt;td&gt;</code>, <code>&lt;th&gt;</code>, <code>colspan</code>, <code>rowspan</code>). <code>ruby</code> and two-value syntax like <code>inline flow-root</code> aren't supported and throw. Form controls have no default styles, except selects, which have the ones of Chrome.</td>
+<td><a href="https://og-playground.vercel.app/?example=pdf-table">Example</a></td>
 </tr>
 
 <tr>
@@ -507,6 +507,19 @@ Satori uses [Taffy](https://github.com/DioxusLabs/taffy) to lay out Flexbox, Gri
 <td></td>
 </tr>
 
+<tr><td rowspan="4">Page breaks</td></tr>
+<tr><td><code>breakBefore</code>, <code>breakAfter</code></td><td><code>auto</code>, <code>page</code>, <code>column</code>, <code>always</code>, <code>avoid</code>, <code>avoid-page</code>, <code>avoid-column</code>, <code>left</code>, <code>right</code>, <code>recto</code>, <code>verso</code>. Used by <code>satori/pdf</code></td><td><a href="https://og-playground.vercel.app/?example=pdf-breaks">Example</a></td></tr>
+<tr><td><code>breakInside</code></td><td><code>auto</code>, <code>avoid</code>, <code>avoid-page</code>, <code>avoid-column</code></td><td><a href="https://og-playground.vercel.app/?example=pdf-split">Example</a></td></tr>
+<tr><td><code>orphans</code>, <code>widows</code></td><td>Parsed and inherited. Line keep is not fully applied yet</td><td></td></tr>
+
+<tr><td rowspan="7">Multi-column</td></tr>
+<tr><td><code>columns</code>, <code>columnCount</code>, <code>columnWidth</code></td><td>On block and flow-root containers. Nested multi-column is not supported</td><td><a href="https://og-playground.vercel.app/?example=pdf-columns">Example</a></td></tr>
+<tr><td><code>columnGap</code></td><td>Also on block containers, not only flex and grid. <code>normal</code> is <code>1em</code></td><td></td></tr>
+<tr><td><code>columnFill</code></td><td><code>balance</code> (default) or <code>auto</code> with a definite height</td><td></td></tr>
+<tr><td><code>columnSpan</code></td><td><code>none</code> or <code>all</code> on in-flow blocks</td><td></td></tr>
+<tr><td><code>columnRule</code> and longhands</td><td>A line in each column gap</td><td></td></tr>
+<tr><td><code>column-*</code> on flex and grid</td><td>Not an inner multi-column formatting context</td><td></td></tr>
+
 </tbody>
 </table>
 
@@ -514,7 +527,7 @@ Note:
 
 1. In 3D transforms, elements in a `preserve-3d` context are drawn back to front by the depth of their centers, and elements that intersect aren't cut where they cross. Perspective is approximated: each element is drawn with the affine transform closest to it around its center, which is exact for elements facing the viewer, such as `translateZ()`. `satori/experimental` [draws perspective exactly](#perspective-experimental).
 2. Percentages in math functions, such as `calc()`, `min()`, `max()`, `clamp()`, `round()`, `mod()`, `rem()`, `abs()` and `sign()`, only work in sizes, margins, paddings, insets, gaps, `flexBasis` and translations. Elsewhere, values with them are ignored.
-3. Properties that aren't listed are ignored, for example `columns`, `textOrientation` and `fontStretch`.
+3. Properties that aren't listed are ignored, for example `textOrientation` and `fontStretch`.
 4. Invalid values in inline styles throw an error, which fails the whole render, unless they're ignored with [`onStyleError`](#invalid-styles). Stylesheets drop them instead, see [Stylesheets](#stylesheets).
 5. `inherit` on properties that aren't inherited, e.g. `border: inherit`, sets their initial value instead of the value of the parent.
 6. `anchor()` and `anchor-size()` are their fallback, like in browsers when there's no anchor, as anchor positioning isn't supported.
@@ -530,6 +543,7 @@ The CSS of `<style>` elements applies to the whole tree, including the elements 
 - `@supports` checks declarations the same way, but properties that Satori ignores count as supported. `selector()` is supported, but not `font-tech()` and `font-format()`.
 - `::before` and `::after` are supported, with `content` made of strings, `attr()`, `counter()`, `counters()`, quotes and `url()`. Quotes are always “ and ”, as `quotes` isn't supported. Other pseudo-elements, such as `::marker` and `::first-line`, aren't supported, so rules with them don't apply.
 - Pseudo-classes of interactions such as `:hover` never match, and functional pseudo-classes other than `:is()`, `:where()`, `:not()`, `:has()`, `:nth-*()` and `:lang()` make their rule invalid.
+- `@page` sets `size` and `margin` for `satori/pdf`, including `:first`, `:left` and `:right`. Margin boxes and `counter(page)` are not supported.
 - Other at-rules are ignored, such as `@font-face`, `@keyframes`, `@scope` and `@import`.
 
 #### Perspective (experimental)
@@ -688,6 +702,128 @@ const svg = await satori(...)
 ```
 
 Of course, you can also load the `layout.wasm` file from your local disk via `fs.readFile` in Node.js or other methods.
+
+### PDF
+
+`satori/pdf` writes a PDF 1.7 file from the same JSX tree as `satori()`. Pages follow CSS fragmentation: content that does not fit continues on the next page.
+
+```jsx
+import { pdf, paginate } from 'satori/pdf'
+
+const bytes = await pdf(
+  <div>
+    <h1>Report</h1>
+    <p>Search me in the PDF viewer.</p>
+    <div style={{ breakBefore: 'page' }}>Page two</div>
+  </div>,
+  {
+    fonts: [
+      {
+        name: 'Roboto',
+        data: robotoArrayBuffer,
+        weight: 400,
+        style: 'normal',
+      },
+    ],
+    page: { size: 'A4', margin: 48 },
+    meta: { title: 'Report', lang: 'en' },
+  },
+)
+```
+
+`pdf()` returns a `Uint8Array`. Write it to a file, or make a blob in the browser:
+
+```js
+await fs.writeFile('report.pdf', bytes)
+```
+
+Pass `destination` to write objects as they are produced (Node stream, `{ write }`, or `WritableStream`). Layout still holds the document SVG; this only avoids buffering the finished file. Omit `destination` for a `Uint8Array`.
+
+```js
+await pdf(element, {
+  fonts,
+  page: { size: 'A4' },
+  meta: { title: 'Report', lang: 'en' },
+  destination: fs.createWriteStream('report.pdf'),
+})
+```
+
+`paginate()` returns SVG pages and wrap diagnostics, without writing PDF:
+
+```js
+const { pages, diagnostics } = await paginate(element, options)
+// pages[i].svg, pages[i].width, pages[i].height
+```
+
+Helper components from `satori/pdf` emit HTML and CSS. The engine paginates that tree. Layout still uses CSS fragmentation.
+
+```jsx
+import {
+  pdf,
+  Document,
+  Page,
+  PageBreak,
+  Keep,
+  PageNumber,
+  TotalPages,
+  PageReference,
+} from 'satori/pdf'
+
+const bytes = await pdf(
+  <Document title="Notes" lang="en">
+    <Page size="A4" header={<div>Fieldnotes</div>} footer={<div>Page <PageNumber /> of <TotalPages /></div>}>
+      <p>See the appendix on page <PageReference target="appendix" />.</p>
+      <Keep>
+        <h2>Summary</h2>
+        <p>This heading and the next block stay on the same page.</p>
+      </Keep>
+      <PageBreak />
+      <h2 id="appendix">Appendix</h2>
+    </Page>
+  </Document>,
+  { fonts, meta: { title: 'Notes', lang: 'en' } },
+)
+```
+
+- `Document` — `@page` size from the first `Page`; `title` / `lang` / `author` for PDF meta; `password` for AES-256
+- `Page` — `size`, `orientation`, optional `header` / `footer` (`thead` / `tfoot` and `break-inside: avoid`)
+- `PageBreak` — `break-before: page`
+- `Keep` — `break-inside: avoid`; `withNext` sets `break-after: avoid`
+- `View` / `Text` / `Link` / `Image` — `div` / heading or `p` / `a` / `img`
+- `PageNumber` / `TotalPages` / `PageReference` — the same numbers as `counter(page)` / `counter(pages)` / the page of an `id`
+
+Options (with the same `fonts` as `satori()`):
+
+- `page.size`: `'A3'` | `'A4'` | `'A5'` | `'Letter'` | `'Legal'` or `[width, height]` in CSS px
+- `page.margin`: a number or `{ top, right, bottom, left }`
+- `page.landscape`: swap width and height of a named size
+- `width` / `height`: content size. Defaults come from the page content box
+- `meta`: `{ title, author, lang, creationDate }`
+- `ua`: PDF/UA tags. Default is on. Then `meta.title` and `meta.lang` are required, or set `ua: false`
+- `standard`: `'pdf-ua-1'`, `'pdf-a-2u'`, `'pdf-a-2a'`, `'pdf-a-3a'`
+- `password`: `{ user, owner, permissions }`. Standard security handler, AES-256 (ISO 32000-2 V 5 / R 6) when `user` or `owner` is set. Needs Web Crypto (`crypto.subtle`)
+- `skipBlank`: omit blank sheets for `left` / `right` / `recto` / `verso` (default false)
+- `outline`: PDF outline from headings and `data-bookmark` (default on)
+- `image.compress`: PNG compression in the PDF writer
+- `maxPages`: stop with an error if packing would exceed this count
+
+CSS used for pages:
+
+- `break-before` / `break-after` / `break-inside` (`page`, `avoid`, `column`, `left`, `right`, `recto`, `verso`)
+- `@page { size; margin; background }` including `:first`, `:left`, `:right`, `:blank`
+- `@page` margin boxes (`@top-left`, `@bottom-center`, …) and `content`
+- `counter(page)` and `counter(pages)` in that `content` (optional `decimal`, roman, alpha)
+- `column-count`, `column-width`, `column-gap`, `column-span`, `column-fill`, `column-rule`; nested multi-column
+- HTML tables (`table-layout`, `caption-side`, repeating `thead` / `tfoot` when `break-inside: avoid` and the band height is at most one quarter of the page)
+- `<a href>` clickable PDF links
+- `user-select: none` (used value, including `auto` under a `none` parent): no PDF text overlay, so that text is not selectable
+
+Limits:
+
+- `counter(page)` applies in `@page` margin `content` and helper slots only, not as a CSS counter on in-flow boxes
+- PDF Find uses the same overlay as selection. `user-select: none` is also omitted from search. ISO 32000 has no per-span “search but do not select” flag.
+
+Playground examples: [helpers](https://og-playground.vercel.app/?example=pdf-helpers), [password](https://og-playground.vercel.app/?example=pdf-password), [user-select](https://og-playground.vercel.app/?example=pdf-user-select), [CV](https://og-playground.vercel.app/?example=pdf-cv), [multi-page article](https://og-playground.vercel.app/?example=pdf-article), [breaks](https://og-playground.vercel.app/?example=pdf-breaks), [@page](https://og-playground.vercel.app/?example=pdf-page), [columns](https://og-playground.vercel.app/?example=pdf-columns), [table](https://og-playground.vercel.app/?example=pdf-table), [links](https://og-playground.vercel.app/?example=pdf-links).
 
 ### Font Embedding
 

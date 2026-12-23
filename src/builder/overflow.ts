@@ -13,6 +13,23 @@ const UNBOUNDED = 1e5
 const rectPath = (x: number, y: number, w: number, h: number) =>
   `M${x},${y}h${w}v${h}h${-w}z`
 
+function overflowValueClips(value: unknown) {
+  return (
+    value === 'hidden' ||
+    value === 'clip' ||
+    value === 'scroll' ||
+    value === 'auto'
+  )
+}
+
+function overflowClips(style: Record<string, string | number>) {
+  return (
+    overflowValueClips(style.overflowX) ||
+    overflowValueClips(style.overflowY) ||
+    overflowValueClips(style.overflow)
+  )
+}
+
 /**
  * The clip region of `overflow`, if it isn't the padding box: an axis that
  * isn't clipped extends without limit, and `overflow: clip` on both axes is
@@ -104,11 +121,9 @@ export default function overflow(
     ? undefined
     : clipRegion({ left, top, width, height }, style)
   const transform =
-    style.overflow === 'hidden' && style.transform && matrix
-      ? matrix
-      : undefined
+    overflowClips(style) && style.transform && matrix ? matrix : undefined
 
-  if (style.overflow !== 'hidden' && !src) {
+  if (!overflowClips(style) && !src) {
     overflowClipPath = ''
   } else if (region) {
     // The clip path is the whole region, so the mask doesn't clip.
@@ -142,24 +157,38 @@ export default function overflow(
   } else {
     const _id = clipPath ? `satori_ocp-${id}` : genClipPathId(id)
 
+    const inset = [
+      Number(style.borderTopWidth) || 0,
+      Number(style.borderRightWidth) || 0,
+      Number(style.borderBottomWidth) || 0,
+      Number(style.borderLeftWidth) || 0,
+    ]
+    const innerPath =
+      radius(
+        { left, top, width, height },
+        style as Record<string, number>,
+        undefined,
+        false,
+        inset.some((v) => v > 0) ? inset : undefined
+      ) || path
     overflowClipPath = buildXMLString(
       'clipPath',
       {
         id: _id,
         'clip-path': currentClipPath,
       },
-      buildXMLString(path ? 'path' : 'rect', {
-        x: left,
-        y: top,
-        width,
-        height,
-        d: path ? path : undefined,
+      buildXMLString(innerPath ? 'path' : 'rect', {
+        x: left + inset[3],
+        y: top + inset[0],
+        width: Math.max(0, width - inset[1] - inset[3]),
+        height: Math.max(0, height - inset[0] - inset[2]),
+        d: innerPath || undefined,
         // add transformation matrix to clip path if overflow is hidden AND a
         // transformation style is defined, otherwise children will be clipped
         // relative to the parent's original plane instead of the transformed
         // plane
         transform:
-          style.overflow === 'hidden' && style.transform && matrix
+          overflowClips(style) && style.transform && matrix
             ? matrix
             : undefined,
       })

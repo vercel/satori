@@ -117,6 +117,49 @@ describe('element()', () => {
     expect(await toImage(svg, 300)).toMatchImageSnapshot()
   })
 
+  it('css-images-4: an off-image element() source does not grow the SVG', async () => {
+    const svg = await satori(
+      <div
+        style={{
+          display: 'flex',
+          width: 200,
+          height: 100,
+          background: '#120c1c',
+        }}
+      >
+        <div
+          id='word'
+          style={{
+            position: 'absolute',
+            top: 100,
+            left: 0,
+            width: 200,
+            height: 80,
+            color: '#000',
+            fontSize: 40,
+          }}
+        >
+          Summit
+        </div>
+        <div
+          style={{
+            position: 'absolute',
+            top: 10,
+            left: 0,
+            width: 200,
+            height: 80,
+            background: '#7b3f61',
+            maskImage: 'element(#word)',
+            maskRepeat: 'no-repeat',
+          }}
+        />
+      </div>,
+      { width: 200, height: 100, fonts }
+    )
+    expect(svg).toMatch(/height="100"/)
+    expect(svg).not.toMatch(/height="180"/)
+  })
+
   it('should throw for an element that does not exist', async () => {
     await expect(
       satori(

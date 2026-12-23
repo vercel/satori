@@ -65,6 +65,14 @@ export const DownloadIcon = (props: IconProps) => (
   </Icon>
 )
 
+export const PrintIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d='M4.25 5.25V2.75h7.5v2.5' />
+    <path d='M4.25 10.25H3.5A1.75 1.75 0 0 1 1.75 8.5v-2a1.75 1.75 0 0 1 1.75-1.75h9a1.75 1.75 0 0 1 1.75 1.75v2a1.75 1.75 0 0 1-1.75 1.75h-.75' />
+    <path d='M4.25 8.75h7.5v4.5h-7.5z' />
+  </Icon>
+)
+
 export const MenuIcon = (props: IconProps) => (
   <Icon {...props}>
     <path d='M2.75 4.75h10.5M2.75 8h10.5M2.75 11.25h10.5' />
