@@ -11,7 +11,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # Taffy with the patches in `patches/taffy`, see `scripts/build-layout-wasm.mjs`.
-taffy = { path = "../../vendor/taffy", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "float_layout", "calc"] }
+taffy = { path = "../../vendor/taffy", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "grid_lanes", "block_layout", "float_layout", "calc"] }
 # Parses the stylesheets of `<style>` elements, see `src/css.rs`.
 cssparser = { version = "0.38", default-features = false }
 # Decodes WOFF2 fonts, see `decode_woff2`. WOFF fonts are decoded in JavaScript,

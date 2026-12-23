@@ -11,7 +11,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use taffy::prelude::*;
-use taffy::style::{GridTemplateArea, GridTemplateAreas, GridTemplateRepetition};
+use taffy::style::{
+    CalcHandle, FitTolerance, GridTemplateArea, GridTemplateAreas, GridTemplateRepetition,
+};
 use taffy::{
     AlignContent, AlignItems, Baselines, BoxSizing, Clear, CompactLength, Direction, Float,
     LEAF_FLOAT_EXCLUSIONS, LayoutInput, LayoutOutput, Overflow, Point, TextAlign,
@@ -125,8 +127,8 @@ pub fn decode_woff2(data: &[u8]) -> Option<Vec<u8>> {
 
 /// The handle of the `calc()` expression at `index`, which Taffy passes to
 /// `resolve_calc`. Taffy uses the low 3 bits as a tag, which must be 0.
-fn calc_handle(index: f32) -> *const () {
-    ((index as usize + 1) << 3) as *const ()
+fn calc_handle(index: f32) -> CalcHandle {
+    CalcHandle::from_bits(((index as u32 + 1) as u64) << 3)
 }
 
 struct Reader<'a> {
@@ -354,6 +356,7 @@ impl<'a> Reader<'a> {
             2 => Display::Block,
             3 => Display::Grid,
             4 => Display::FlowRoot,
+            5 => Display::GridLanes,
             _ => Display::Flex,
         };
         let position = match self.int() {
@@ -389,12 +392,12 @@ impl<'a> Reader<'a> {
         let border = self.rect(Self::length_percentage);
         let inset = self.rect(Self::length_percentage_auto);
         let gap = self.size(Self::length_percentage);
-        let align_items = self.align_items();
+        let align_items = self.align_items().unwrap_or(AlignItems::NORMAL);
         let align_self = self.align_items();
-        let align_content = self.align_content();
-        let justify_items = self.align_items();
+        let align_content = self.align_content().unwrap_or(AlignContent::NORMAL);
+        let justify_items = self.align_items().unwrap_or(AlignItems::NORMAL);
         let justify_self = self.align_items();
-        let justify_content = self.align_content();
+        let justify_content = self.align_content().unwrap_or(AlignContent::NORMAL);
         let flex_direction = match self.int() {
             1 => FlexDirection::Column,
             2 => FlexDirection::RowReverse,
@@ -465,6 +468,16 @@ impl<'a> Reader<'a> {
                     row_count,
                     column_count,
                 });
+            }
+            if display == Display::GridLanes {
+                let kind = self.int();
+                let value = self.next();
+                style.fit_tolerance = match kind {
+                    1 => FitTolerance::percent(value),
+                    // `infinite` is a huge finite length: f32::INFINITY traps in wasm.
+                    2 => FitTolerance::length(f32::MAX),
+                    _ => FitTolerance::length(value),
+                };
             }
         }
         if self.int() != 0 {

@@ -7,16 +7,17 @@
  * of its children. The root is the first node.
  */
 
-import type {
-  CalcLength,
-  GridLine,
-  GridTrackBreadth,
-  GridTrackList,
-  GridTrackSize,
-  Length,
-  LayoutNode,
-  LayoutStyle,
-  Size,
+import {
+  isGridContainer,
+  type CalcLength,
+  type GridLine,
+  type GridTrackBreadth,
+  type GridTrackList,
+  type GridTrackSize,
+  type Length,
+  type LayoutNode,
+  type LayoutStyle,
+  type Size,
 } from './node.js'
 
 const DISPLAY = {
@@ -25,6 +26,7 @@ const DISPLAY = {
   block: 2,
   grid: 3,
   'flow-root': 4,
+  'grid-lanes': 5,
 }
 
 const ALIGNMENT = {
@@ -272,7 +274,7 @@ function encodeGridStyle(
   scale: number,
   calcs: CalcLength['calc'][]
 ) {
-  if (style.display === 'grid') {
+  if (isGridContainer(style.display)) {
     data.push(1)
     pushTrackList(data, style.gridTemplateColumns, scale, calcs)
     pushTrackList(data, style.gridTemplateRows, scale, calcs)
@@ -286,6 +288,13 @@ function encodeGridStyle(
     for (const area of areas?.areas ?? []) {
       pushString(data, area.name)
       data.push(area.rowStart, area.rowEnd, area.columnStart, area.columnEnd)
+    }
+    if (style.display === 'grid-lanes') {
+      const tolerance = style.flowTolerance
+      if (tolerance === 'infinite') data.push(2, 0)
+      else if (typeof tolerance === 'string')
+        data.push(1, parseFloat(tolerance) / 100)
+      else data.push(0, (tolerance ?? 0) * scale)
     }
   } else {
     data.push(0)
@@ -347,7 +356,7 @@ export function encodeTree(root: LayoutNode, scale: number): EncodedTree {
     const children = collectChildren(node, [])
     // Flex and grid items are laid out in `order`, then in tree order.
     if (
-      (node.style.display === 'flex' || node.style.display === 'grid') &&
+      (node.style.display === 'flex' || isGridContainer(node.style.display)) &&
       children.some((child) => child.style.order)
     ) {
       children.sort((a, b) => (a.style.order || 0) - (b.style.order || 0))

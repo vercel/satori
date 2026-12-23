@@ -20,6 +20,7 @@ import {
 } from '../utils.js'
 import {
   LayoutNode,
+  isGridContainer,
   type LayoutStyle,
   type Length,
 } from '../layout-engine/index.js'
@@ -150,11 +151,13 @@ const DISPLAY_TYPES: Record<
   '-webkit-flex': ['block', 'flex'],
   '-webkit-box': ['block', 'flex'],
   grid: ['block', 'grid'],
+  'grid-lanes': ['block', 'grid-lanes'],
   inline: ['inline', 'inline'],
   'inline-block': ['inline', 'flow-root'],
   'inline-flex': ['inline', 'flex'],
   '-webkit-inline-flex': ['inline', 'flex'],
   'inline-grid': ['inline', 'grid'],
+  'inline-grid-lanes': ['inline', 'grid-lanes'],
   contents: ['contents', 'contents'],
   none: ['none', 'none'],
 }
@@ -750,7 +753,7 @@ export default async function compute(
       'justifySelf'
     ) ?? undefined
 
-  if (layout.display === 'grid') {
+  if (isGridContainer(layout.display)) {
     const fontSize = (style.fontSize ?? inheritedStyle.fontSize) as number
     const resolveLength = (length: string) =>
       lengthToNumber(length, fontSize, 0, inheritedStyle)
@@ -794,6 +797,21 @@ export default async function compute(
       () => parseGridTemplateAreas(style.gridTemplateAreas as string),
       undefined
     )
+    if (layout.display === 'grid-lanes') {
+      const raw = style.flowTolerance as string | number | undefined
+      if (raw === 'infinite' || raw === Infinity) {
+        layout.flowTolerance = 'infinite'
+      } else if (typeof raw === 'string' && raw.trim().endsWith('%')) {
+        layout.flowTolerance = raw.trim() as `${number}%`
+      } else if (raw == null || raw === 'normal' || raw === '') {
+        layout.flowTolerance = fontSize
+      } else if (typeof raw === 'number') {
+        layout.flowTolerance = raw
+      } else {
+        layout.flowTolerance =
+          lengthToNumber(raw, fontSize, fontSize, inheritedStyle) ?? fontSize
+      }
+    }
   }
   for (const line of [
     'gridRowStart',
@@ -831,7 +849,7 @@ export default async function compute(
   if (isRTL) {
     const PHYSICAL = { left: 'end', right: 'start' } as const
     const isInlineAxis =
-      layout.display === 'grid' ||
+      isGridContainer(layout.display) ||
       (layout.display === 'flex' &&
         (layout.flexDirection === 'row' ||
           layout.flexDirection === 'row-reverse'))

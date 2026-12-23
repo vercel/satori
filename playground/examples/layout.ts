@@ -160,6 +160,100 @@ const category: Category = {
 `,
     },
     {
+      id: 'grid-lanes',
+      title: 'Grid lanes',
+      description:
+        'Waterfall columns with display: grid-lanes. HTML mode may differ if the browser has no Grid Lanes.',
+      code: `// Grid Lanes (CSS Grid Level 3): tracks in one axis, packing in the other.
+// Items go into the shortest column. Chromium HTML mode may not match Satori.
+
+() => {
+  const cards = [
+    ['Dawn', 72, '#1e3a5f'],
+    ['Harbor', 120, '#0f766e'],
+    ['Ridge', 88, '#7c2d12'],
+    ['Glass', 56, '#1e1b4b'],
+    ['Field', 104, '#365314'],
+    ['Ember', 64, '#9a3412'],
+    ['Mist', 96, '#334155'],
+    ['Coral', 48, '#9f1239'],
+  ]
+  return (
+    <div
+      style={{
+        display: 'grid-lanes',
+        gridTemplateColumns: 'repeat(4, 1fr)',
+        gap: 12,
+        width: '100%',
+        height: '100%',
+        padding: 24,
+        boxSizing: 'border-box',
+        backgroundColor: '#0c0a09',
+      }}
+    >
+      {cards.map(([title, height, color]) => (
+        <div
+          key={title}
+          style={{
+            height,
+            borderRadius: 12,
+            padding: 12,
+            backgroundColor: color,
+            color: 'white',
+            fontSize: 16,
+            fontWeight: 700,
+          }}
+        >
+          {title}
+        </div>
+      ))}
+    </div>
+  )
+}
+`,
+    },
+    {
+      id: 'grid-lanes-brick',
+      title: 'Grid lanes rows',
+      description:
+        'Brick packing: grid-template-rows sets the lanes; items stack along the inline axis.',
+      code: `// Rows as lanes: items pack left to right into the shortest row.
+
+() => {
+  const cards = [
+    [90, '#1d4ed8'], [140, '#0f766e'], [70, '#b45309'],
+    [110, '#7c3aed'], [60, '#be123c'], [160, '#365314'],
+    [80, '#0e7490'], [120, '#9a3412'],
+  ]
+  return (
+    <div
+      style={{
+        display: 'grid-lanes',
+        gridTemplateRows: 'repeat(3, 1fr)',
+        gap: 10,
+        width: '100%',
+        height: '100%',
+        padding: 24,
+        boxSizing: 'border-box',
+        backgroundColor: '#fafafa',
+      }}
+    >
+      {cards.map(([width, color], i) => (
+        <div
+          key={i}
+          style={{
+            width,
+            borderRadius: 10,
+            backgroundColor: color,
+          }}
+        />
+      ))}
+    </div>
+  )
+}
+`,
+    },
+    {
       id: 'flexbox',
       title: 'Flexbox',
       description:

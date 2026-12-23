@@ -104,7 +104,14 @@ export type GridLine =
   | { span: number; name?: string }
 
 export interface LayoutStyle {
-  display?: 'flex' | 'block' | 'flow-root' | 'grid' | 'none' | 'contents'
+  display?:
+    | 'flex'
+    | 'block'
+    | 'flow-root'
+    | 'grid'
+    | 'grid-lanes'
+    | 'none'
+    | 'contents'
   position?: 'relative' | 'absolute'
   boxSizing?: 'border-box' | 'content-box'
   overflowX?: 'visible' | 'hidden' | 'clip' | 'scroll'
@@ -157,6 +164,11 @@ export interface LayoutStyle {
   gridRowEnd?: GridLine
   gridColumnStart?: GridLine
   gridColumnEnd?: GridLine
+  /**
+   * Used `flow-tolerance` for grid lanes: a length in px, a percentage of the
+   * grid-axis content box, or infinite. `normal` is resolved to `1em` first.
+   */
+  flowTolerance?: number | `${number}%` | 'infinite'
   /** Replaced elements, e.g. images, are sized differently in block layout. */
   replaced?: boolean
   float?: 'none' | 'left' | 'right'
@@ -217,6 +229,11 @@ export type MeasureFunction = (
 ) => MeasureResult
 
 const zeroEdges = (): Edges => ({ left: 0, right: 0, top: 0, bottom: 0 })
+
+/** Whether the node establishes a grid or grid lanes formatting context. */
+export function isGridContainer(display?: LayoutStyle['display']) {
+  return display === 'grid' || display === 'grid-lanes'
+}
 
 export const emptyLayout = (): ComputedLayout => ({
   left: 0,
