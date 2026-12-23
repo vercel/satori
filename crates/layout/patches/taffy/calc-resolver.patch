@@ -1,7 +1,8 @@
 --- a/src/tree/taffy_tree.rs
 +++ b/src/tree/taffy_tree.rs
-@@ -1,4 +1,11 @@
+@@ -1,5 +1,12 @@
  //! Contains [TaffyTree](crate::tree::TaffyTree): the default implementation of [LayoutTree](crate::tree::LayoutTree), and the error type for Taffy.
+ use crate::style::CalcHandle;
 +#[cfg(feature = "calc")]
 +std::thread_local! {
 +    /// Resolves the `calc()` expression at an index against a basis, the size
@@ -12,17 +13,44 @@
  #[cfg(not(feature = "std"))]
  use slotmap::SecondaryMap;
  #[cfg(feature = "std")]
-@@ -384,8 +391,18 @@
+@@ -309,6 +316,26 @@
+             return compute_hidden_layout(self, node_id);
+         }
+ 
++        // A leaf in a Block Formatting Context with floats is measured with the floats that
++        // intersect it, which depend on its position, so it isn't cached
++        #[cfg(all(feature = "block_layout", feature = "float_layout"))]
++        if let Some(block_ctx) = block_ctx.as_ref() {
++            let node_key = node_id.into();
++            if block_ctx.has_floats()
++                && self.child_count(node_id) == 0
++                && self.taffy.nodes[node_key].style.display != Display::None
++            {
++                crate::compute::LEAF_FLOAT_EXCLUSIONS
++                    .with(|exclusions| *exclusions.borrow_mut() = block_ctx.float_exclusions());
++                let style = &self.taffy.nodes[node_key].style;
++                let has_context = self.taffy.nodes[node_key].has_context;
++                let node_context = has_context.then(|| self.taffy.node_context_data.get_mut(node_key)).flatten();
++                let output = (self.measure_function)(inputs, node_id, node_context, style);
++                crate::compute::LEAF_FLOAT_EXCLUSIONS.with(|exclusions| exclusions.borrow_mut().clear());
++                return output;
++            }
++        }
++
+         // We run the following wrapped in "compute_cached_layout", which will check the cache for an entry matching the node and inputs and:
+         //   - Return that entry if exists
+         //   - Else call the passed closure (below) to compute the result
+@@ -412,8 +439,18 @@
      }
  
      #[inline(always)]
--    fn resolve_calc_value(&self, _val: *const (), _basis: f32) -> f32 {
+-    fn resolve_calc_value(&self, _val: CalcHandle, _basis: f32) -> f32 {
 -        0.0
-+    fn resolve_calc_value(&self, val: *const (), basis: f32) -> f32 {
++    fn resolve_calc_value(&self, val: CalcHandle, basis: f32) -> f32 {
 +        #[cfg(feature = "calc")]
 +        {
 +            // The value is the index of the expression, shifted past the tag.
-+            let index = ((val as usize) >> 3) as u32 - 1;
++            let index = (val.to_bits() >> 3) as u32 - 1;
 +            CALC_RESOLVER.with(|resolve| resolve.get()(index, basis))
 +        }
 +        #[cfg(not(feature = "calc"))]
@@ -33,14 +61,14 @@
      }
  
      #[inline(always)]
+
 --- a/src/tree/mod.rs
 +++ b/src/tree/mod.rs
-@@ -30,6 +30,8 @@
+@@ -35,5 +35,7 @@
  mod taffy_tree;
  #[cfg(feature = "taffy_tree")]
  pub use taffy_tree::{TaffyError, TaffyResult, TaffyTree};
 +#[cfg(all(feature = "taffy_tree", feature = "calc"))]
 +pub use taffy_tree::CALC_RESOLVER;
  
- #[cfg(feature = "detailed_layout_info")]
  pub use layout::DetailedLayoutInfo;

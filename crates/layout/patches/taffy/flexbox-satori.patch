@@ -1,0 +1,157 @@
+--- a/src/compute/flexbox.rs
++++ b/src/compute/flexbox.rs
+@@ -46,6 +46,8 @@
+     max_size: Size<Option<f32>>,
+     /// The aspect ratio of this item
+     aspect_ratio: Option<f32>,
++    /// The padding and border of a `content-box` item, which the aspect ratio doesn't apply to
++    box_sizing_adjustment: Size<f32>,
+     /// The cross-alignment of this item
+     align_self: AlignSelf,
+ 
+@@ -125,6 +127,22 @@
+         if style.box_sizing() == BoxSizing::ContentBox { (self.padding + self.border).sum_axes() } else { Size::ZERO }
+     }
+ 
++    /// Transfers an outer cross size through the aspect ratio to an outer main size
++    fn transfer_cross_size(&self, cross: Option<f32>, dir: FlexDirection) -> Option<f32> {
++        let ratio = self.aspect_ratio?;
++        let cross = cross? - self.box_sizing_adjustment.cross(dir);
++        let main = if dir.is_row() { cross * ratio } else { cross / ratio };
++        Some(main + self.box_sizing_adjustment.main(dir))
++    }
++
++    /// Transfers an outer main size through the aspect ratio to an outer cross size
++    fn transfer_main_size(&self, main: f32, dir: FlexDirection) -> Option<f32> {
++        let ratio = self.aspect_ratio?;
++        let main = main - self.box_sizing_adjustment.main(dir);
++        let cross = if dir.is_row() { main / ratio } else { main * ratio };
++        Some(cross + self.box_sizing_adjustment.cross(dir))
++    }
++
+     /// Returns true if the item is a <https://www.w3.org/TR/css-overflow-3/#scroll-container>
+     fn is_scroll_container(&self) -> bool {
+         self.overflow.x.is_scroll_container() | self.overflow.y.is_scroll_container()
+@@ -875,6 +893,7 @@
+                     .maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis))
+                     .maybe_add(box_sizing_adjustment),
+                 aspect_ratio,
++                box_sizing_adjustment,
+ 
+                 relative_inset: if child_style.position() == Position::Relative {
+                     let inset = child_style.inset().zip_size(constants.node_inner_size, |p, s| {
+@@ -1236,6 +1255,28 @@
+                 )
+             };
+ 
++            // The min-content size of a box with an aspect ratio and a definite cross size is at
++            // least that size transferred through the ratio. An automatic cross size is only
++            // definite when it's stretched, not when it's transferred from the main size
++            // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-minimum
++            let definite_cross = if child.size_style.cross(dir).is_auto() {
++                let is_stretched = child.align_self == AlignSelf::STRETCH
++                    && !child.margin_is_auto.cross_start(dir)
++                    && !child.margin_is_auto.cross_end(dir)
++                    && !constants.is_wrap
++                    && constants.has_definite_cross_size
++                    && cross_axis_parent_size.is_some();
++                if is_stretched {
++                    cross_axis_available_space.into_option().maybe_sub(child.margin.cross_axis_sum(dir))
++                } else {
++                    None
++                }
++            } else {
++                child_known_dimensions.cross(dir)
++            };
++            let min_content_main_size =
++                min_content_main_size.maybe_max(child.transfer_cross_size(definite_cross, dir));
++
+             // 4.5. Automatic Minimum Size of Flex Items
+             // https://www.w3.org/TR/css-flexbox-1/#min-size-auto
+             let clamped_min_content_size =
+@@ -1531,7 +1572,24 @@
+                     return f32_max(size, f32_min(max_content_size, main_axis_available_space));
+                 }
+ 
+-                if lines.len() > 1 { f32_max(size, main_axis_available_space) } else { size }
++                if lines.len() > 1 {
++                    f32_max(size, main_axis_available_space)
++                } else {
++                    // Like `fit-content`, fill the available space at most, but don't
++                    // get smaller than the minimum sizes of the items.
++                    let min_size: f32 = lines
++                        .first()
++                        .map(|line| {
++                            line.items
++                                .iter()
++                                .map(|child| child.resolved_minimum_main_size + child.margin.main_axis_sum(dir))
++                                .sum::<f32>()
++                                + sum_axis_gaps(main_axis_gap, line.items.len())
++                        })
++                        .unwrap_or(0.0)
++                        + main_content_box_inset;
++                    f32_max(f32_min(size, main_axis_available_space + main_content_box_inset), min_size)
++                }
+             }
+             AvailableSpace::MinContent if constants.is_wrap => {
+                 let longest_line_length: f32 = lines
+@@ -1612,13 +1670,14 @@
+                             (_, Some(pref), _) => {
+                                 let item_pb_main = item.padding.main_axis_sum(constants.dir)
+                                     + item.border.main_axis_sum(constants.dir);
++                                // The sizes are clamped without the margins, which can be negative.
+                                 let inner_main_size = pref.max(item_pb_main);
+-                                if constants.is_row {
+-                                    (inner_main_size + margin_sum).maybe_clamp(style_min, style_max)
++                                let clamped = if constants.is_row {
++                                    inner_main_size.maybe_clamp(style_min, style_max)
+                                 } else {
+-                                    (inner_main_size.max(item.flex_basis) + margin_sum)
+-                                        .maybe_clamp(style_min, style_max)
+-                                }
++                                    inner_main_size.max(item.flex_basis).maybe_clamp(style_min, style_max)
++                                };
++                                clamped + margin_sum
+                             }
+ 
+                             _ => {
+@@ -1696,12 +1755,12 @@
+                                 //
+                                 // Ultimately, this was not found by reading the spec, but by trial and error fixing tests to align with Webkit/Firefox output.
+                                 // (see the `flex_basis_unconstraint_row` and `flex_basis_uncontraint_column` generated tests which demonstrate this)
+-                                if constants.is_row {
+-                                    (inner_main_size + margin_sum).maybe_clamp(style_min, style_max)
++                                let clamped = if constants.is_row {
++                                    inner_main_size.maybe_clamp(style_min, style_max)
+                                 } else {
+-                                    (inner_main_size.max(item.flex_basis) + margin_sum)
+-                                        .maybe_clamp(style_min, style_max)
+-                                }
++                                    inner_main_size.max(item.flex_basis).maybe_clamp(style_min, style_max)
++                                };
++                                clamped + margin_sum
+                             }
+                         };
+                         item.content_flex_fraction = {
+@@ -2033,11 +2092,16 @@
+         let transferred_min_cross = child.min_size.maybe_apply_aspect_ratio(child.aspect_ratio).cross(constants.dir);
+         let transferred_max_cross = child.max_size.maybe_apply_aspect_ratio(child.aspect_ratio).cross(constants.dir);
+ 
+-        let mut child_cross = child
+-            .size
+-            .cross(constants.dir)
+-            .maybe_clamp(transferred_min_cross, transferred_max_cross)
+-            .maybe_max(padding_border_sum);
++        // With an aspect ratio and an automatic cross size, the cross size is transferred from
++        // the main size after flexing, not from the main size property
++        // https://drafts.csswg.org/css-flexbox-1/#algo-cross-item
++        let mut child_cross = if child.aspect_ratio.is_some() && child.size_style.cross(constants.dir).is_auto() {
++            child.transfer_main_size(child.target_size.main(constants.dir), constants.dir)
++        } else {
++            child.size.cross(constants.dir)
++        }
++        .maybe_clamp(transferred_min_cross, transferred_max_cross)
++        .maybe_max(padding_border_sum);
+ 
+         let child_available_cross = available_space
+             .cross(constants.dir)

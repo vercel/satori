@@ -972,6 +972,8 @@ function handleSpecialCase(
       'gridRowEnd',
       'gridColumnStart',
       'gridColumnEnd',
+      'flowTolerance',
+      'fitTolerance',
     ].includes(name)
   ) {
     return { [name]: value }
