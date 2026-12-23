@@ -382,6 +382,50 @@ const examples: Example[] = [
 }
 `,
   },
+  {
+    id: 'image-rendering',
+    title: 'Image rendering',
+    description:
+      'image-rendering: pixelated keeps pixel art as blocks; smooth interpolates when the image is scaled.',
+    width: 640,
+    height: 320,
+    code: `// CSS Images 3 image-rendering. pixelated uses nearest-neighbor (PDF
+// omits /Interpolate). smooth / high-quality interpolate (PDF /Interpolate true).
+
+() => {
+  const art =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADElEQVR4nGP4z4AEAA0BAQD2u9KzAAAAAElFTkSuQmCC'
+  const tile = (mode, src, label) => (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <img
+        src={src}
+        width={120}
+        height={120}
+        style={{ imageRendering: mode, width: 120, height: 120 }}
+      />
+      <div style={{ marginTop: 16, fontFamily: 'Geist Mono', fontSize: 13, color: '#666' }}>{label}</div>
+    </div>
+  )
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-around', width: '100%', height: '100%', padding: '0 32px', boxSizing: 'border-box', backgroundColor: '#fff' }}>
+      {tile('pixelated', art, 'pixelated')}
+      {tile('smooth', art, 'smooth')}
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+        <div
+          style={{
+            width: 120,
+            height: 120,
+            imageRendering: 'smooth',
+            backgroundImage: 'radial-gradient(circle at 30% 20%, #fde68a, #ea580c 55%, #7c2d12)',
+          }}
+        />
+        <div style={{ marginTop: 16, fontFamily: 'Geist Mono', fontSize: 13, color: '#666' }}>smooth gradient</div>
+      </div>
+    </div>
+  )
+}
+`,
+  },
 ]
 
 export default examples

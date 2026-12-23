@@ -8,6 +8,8 @@ import typography from './typography'
 import color from './color'
 import effects from './effects'
 import css from './css'
+import pdf from './pdf'
+import maps from './map'
 import extensions from './extensions'
 import data from './data'
 
@@ -32,6 +34,8 @@ const categories: Category[] = [
   color,
   effects,
   css,
+  pdf,
+  maps,
   extensions,
   data,
 ].filter((category) => category.examples.length)

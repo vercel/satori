@@ -1,6 +1,5 @@
-import PDFDocument from 'pdfkit/js/pdfkit.standalone'
-import SVGtoPDF from 'svg-to-pdfkit'
-import blobStream from 'blob-stream'
+import type { ReactNode } from 'react'
+import { paginate, writePdf } from 'satori/pdf'
 
 import { loadEmoji, getIconCode, apis } from './twemoji'
 import { languageFontMap } from './font'
@@ -120,8 +119,43 @@ function decodeFonts(buffer: ArrayBuffer, text: string) {
 
 let worker: ((message: object) => Promise<string>) | undefined
 
+/** Raster SVG with the browser. resvg-wasm hangs on perspective tessellation. */
+function rasterSvgInBrowser(svg: string, width: number) {
+  return new Promise<string>((resolve, reject) => {
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+    const img = new Image()
+    img.onload = () => {
+      const w = img.naturalWidth || 1
+      const h = img.naturalHeight || 1
+      const scale = width / w
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(w * scale))
+      canvas.height = Math.max(1, Math.round(h * scale))
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        URL.revokeObjectURL(url)
+        reject(new Error('No canvas'))
+        return
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+      URL.revokeObjectURL(url)
+      canvas.toBlob((blob) => {
+        if (!blob) reject(new Error('PNG encode failed'))
+        else resolve(URL.createObjectURL(blob))
+      }, 'image/png')
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('SVG raster failed'))
+    }
+    img.src = url
+  })
+}
+
 /** Renders SVG to a PNG object URL with resvg, in a worker. */
 export function renderPNG(svg: string, width: number) {
+  // ponytail: 512 triangle masks + filters never return from resvg-wasm.
+  if (svg.includes('satori_pp-')) return rasterSvgInBrowser(svg, width)
   if (!worker) {
     const instance = new Worker(
       new URL('../components/resvg_worker.ts', import.meta.url)
@@ -148,19 +182,72 @@ export function renderPNG(svg: string, width: number) {
   return worker({ svg, width })
 }
 
-/** Renders SVG to a PDF object URL with PDFKit. */
-export function renderPDF(svg: string, width: number, height: number) {
-  return new Promise<string>((resolve) => {
-    const doc = new PDFDocument({ compress: false, size: [width, height] })
-    SVGtoPDF(doc, svg, 0, 0, {
-      width,
-      height,
-      preserveAspectRatio: 'xMidYMid meet',
-    })
-    const stream = doc.pipe(blobStream())
-    stream.on('finish', () => {
-      resolve(URL.createObjectURL(stream.toBlob('application/pdf')))
-    })
-    doc.end()
+function pngToSvg(png: ArrayBuffer, width: number, height: number) {
+  const bytes = new Uint8Array(png)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
+  const href = 'data:image/png;base64,' + btoa(bin)
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><image href="${href}" width="${width}" height="${height}"/></svg>`
+}
+
+/** Box-shadow filters (`satori_s-`) are copies; PDF skips them and paints the box. */
+function needsFilterFlatten(svg: string) {
+  if (svg.includes('satori_pp-')) return true
+  if (!svg.includes('filter=')) return false
+  return /filter="url\(#(?!satori_s-)/.test(svg)
+}
+
+/** Pages with SVG filters: raster with resvg so PDF matches PNG. */
+async function flattenFilteredPages(
+  pages: { svg: string; width: number; height: number; blank?: boolean }[]
+) {
+  const out = []
+  for (const page of pages) {
+    if (page.blank || !needsFilterFlatten(page.svg)) {
+      out.push(page)
+      continue
+    }
+    const url = await renderPNG(page.svg, page.width)
+    const png = await (await fetch(url)).arrayBuffer()
+    URL.revokeObjectURL(url)
+    out.push({ ...page, svg: pngToSvg(png, page.width, page.height) })
+  }
+  return out
+}
+
+/** Renders the live tree to a multi-page PDF with satori/pdf. */
+export async function renderPDF(
+  element: ReactNode,
+  options: {
+    fonts: Font[]
+    width: number
+    height: number
+    debug?: boolean
+    embedFont?: boolean
+    loadAdditionalAsset?: (code: string, text: string) => Promise<any>
+  }
+) {
+  const { pages, nodes, diagnostics } = await paginate(element, {
+    fonts: options.fonts,
+    width: options.width,
+    height: options.height,
+    page: { size: [options.width, options.height], margin: 0 },
+    ua: false,
+    meta: { title: 'Satori', lang: 'en' },
+    debug: options.debug,
+    embedFont: options.embedFont,
+    loadAdditionalAsset: options.loadAdditionalAsset,
   })
+  const bytes = await writePdf({
+    pages: await flattenFilteredPages(pages),
+    meta: { title: 'Satori', lang: 'en' },
+    ua: false,
+    nodes,
+    diagnostics,
+    fonts: options.fonts,
+  })
+  const url = URL.createObjectURL(
+    new Blob([bytes], { type: 'application/pdf' })
+  )
+  return { url, pageCount: pages.length }
 }

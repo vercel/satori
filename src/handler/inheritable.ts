@@ -1,5 +1,6 @@
 import { SerializedStyle } from './expand.js'
 import { getLonghands } from './shorthands.js'
+import { nonInheritingCustom } from './stylesheet.js'
 
 /** Satori extensions (spec/index.html) that aren't inherited. */
 const NOT_INHERITED_EXTENSIONS = new Set([
@@ -60,6 +61,9 @@ const list = new Set([
   'tabSize',
   'visibility',
   'direction',
+  'orphans',
+  'widows',
+  'imageRendering',
 
   // Special properties of Satori:
   '_viewportWidth',
@@ -71,6 +75,8 @@ const list = new Set([
   '_inheritedBackgroundClipTextHasBackground',
   '_alwaysDrawn',
   '_cullMargin',
+  // css-ui-4: user-select is not inherited; used `auto` follows the parent.
+  '_userSelectUsed',
 ])
 
 /**
@@ -94,7 +100,9 @@ export default function inheritable(style: SerializedStyle): SerializedStyle {
     // to each descendant.
     if (
       list.has(prop) ||
-      (prop.startsWith('--') && !NOT_INHERITED_EXTENSIONS.has(prop))
+      (prop.startsWith('--') &&
+        !NOT_INHERITED_EXTENSIONS.has(prop) &&
+        !nonInheritingCustom.has(prop))
     ) {
       inheritedStyle[prop] = style[prop]
     }

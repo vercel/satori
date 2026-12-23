@@ -118,6 +118,7 @@ const presets = {
     marginLeft: 0,
     marginRight: 0,
     fontWeight: 'bold',
+    breakAfter: 'avoid',
   },
   h2: {
     display: DEFAULT_DISPLAY,
@@ -127,6 +128,7 @@ const presets = {
     marginLeft: 0,
     marginRight: 0,
     fontWeight: 'bold',
+    breakAfter: 'avoid',
   },
   h3: {
     display: DEFAULT_DISPLAY,
@@ -136,6 +138,7 @@ const presets = {
     marginLeft: 0,
     marginRight: 0,
     fontWeight: 'bold',
+    breakAfter: 'avoid',
   },
   h4: {
     display: DEFAULT_DISPLAY,
@@ -144,6 +147,7 @@ const presets = {
     marginLeft: 0,
     marginRight: 0,
     fontWeight: 'bold',
+    breakAfter: 'avoid',
   },
   h5: {
     display: DEFAULT_DISPLAY,
@@ -153,6 +157,7 @@ const presets = {
     marginLeft: 0,
     marginRight: 0,
     fontWeight: 'bold',
+    breakAfter: 'avoid',
   },
   h6: {
     display: DEFAULT_DISPLAY,
@@ -162,8 +167,18 @@ const presets = {
     marginLeft: 0,
     marginRight: 0,
     fontWeight: 'bold',
+    breakAfter: 'avoid',
   },
-  // Tables
+  table: { display: 'table' },
+  caption: { display: 'table-caption' },
+  thead: { display: 'table-header-group' },
+  tbody: { display: 'table-row-group' },
+  tfoot: { display: 'table-footer-group' },
+  tr: { display: 'table-row' },
+  td: { display: 'table-cell' },
+  th: { display: 'table-cell', fontWeight: 'bold', textAlign: 'center' },
+  col: { display: 'table-column' },
+  colgroup: { display: 'table-column-group' },
   // Lists, see `getListPresets()` for their list styles
   ul: {
     display: DEFAULT_DISPLAY,

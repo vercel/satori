@@ -19,6 +19,7 @@ import {
   toLayoutScale,
 } from '../utils.js'
 import { LayoutNode } from '../layout-engine/index.js'
+import { overlayAffine } from '../builder/transform.js'
 import buildText, {
   buildGlyphPaths,
   container,
@@ -105,6 +106,7 @@ export default async function* buildTextNodes(
     canLoadAdditionalAssets,
     pointScaleFactor,
     paintBounds,
+    displayList,
   } = context
   const layoutScale = toLayoutScale(pointScaleFactor)
 
@@ -132,7 +134,15 @@ export default async function* buildTextNodes(
     shouldCollapseTabsAndSpaces,
     lineLimit,
     blockEllipsis,
-  } = preprocess(content, parentStyle, locale)
+  } = preprocess(
+    content,
+    parentStyle,
+    locale,
+    parent.style.display === 'flex' ||
+      parent.style.display === 'grid' ||
+      parent.style.display === 'inline-flex' ||
+      parent.style.display === 'inline-grid'
+  )
 
   v(
     textAlign,
@@ -767,6 +777,20 @@ export default async function* buildTextNodes(
       measuringMinContent = false
       flowedWidth = minContent ? undefined : containerWidth
       measureCache.set(key, cached)
+      if (!minContent) {
+        let y = 0
+        textContainer.lineBoxes = lineHeights.map((height) => {
+          const box = { top: y, height }
+          y += height
+          return box
+        })
+        if (textContainer.fragmentation) {
+          textContainer.fragmentation.lineBoxHeights = lineHeights.slice()
+          textContainer.fragmentation.lineBoxTops = textContainer.lineBoxes.map(
+            (b) => b.top
+          )
+        }
+      }
     }
     return cached
   }
@@ -1314,6 +1338,23 @@ export default async function* buildTextNodes(
 
       path = svg.path
       mergedBoldPath += svg.boldPath
+      if (displayList && finalizedSegment.replace(/(\t)+/g, '')) {
+        const ox = left + finalizedLeftOffset
+        const oy = snapToDevicePixels(
+          top + topOffset + baselineOfWord + baselineDelta,
+          pointScaleFactor
+        )
+        displayList.push({
+          t: 'text',
+          x: ox,
+          y: oy,
+          size: lineFontSize,
+          width: finalizedWidth,
+          str: finalizedSegment.replace(/(\t)+/g, ''),
+          select: parentStyle._userSelectUsed !== 'none',
+          matrix: overlayAffine(parentStyle.transform, ox, oy),
+        })
+      }
 
       if (shouldCollectDecorationBoxes && svg.boxes && svg.boxes.length) {
         ;(decorationGlyphs[line] || (decorationGlyphs[line] = [])).push(
@@ -1404,6 +1445,23 @@ export default async function* buildTextNodes(
       )
       result += t
       backgroundClipDef += shape
+      if (displayList && text.replace(/(\t)+/g, '')) {
+        const ox = left + leftOffset
+        const oy = snapToDevicePixels(
+          top + baselineOfWord + baselineDelta,
+          pointScaleFactor
+        )
+        displayList.push({
+          t: 'text',
+          x: ox,
+          y: oy,
+          size: lineFontSize,
+          width,
+          str: text.replace(/(\t)+/g, ''),
+          select: parentStyle._userSelectUsed !== 'none',
+          matrix: overlayAffine(parentStyle.transform, ox, oy),
+        })
+      }
     }
 
     if (isLastDisplayedBeforeEllipsis) {

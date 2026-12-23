@@ -30,6 +30,8 @@ interface RawRule {
   c?: string
   l?: string[]
   p?: string
+  g?: string
+  mg?: string
   b?: Item[]
 }
 type Item = RawRule | Declaration
@@ -87,6 +89,116 @@ export interface Viewport {
   width?: number
   height?: number
 }
+
+/** `screen` by default. Paged PDF matching uses `print`. */
+export type MediaType = 'all' | 'screen' | 'print'
+
+export const media = { type: 'screen' as MediaType }
+
+/** Filled by satori/pdf before layout so PageNumber / TotalPages / PageReference resolve. */
+export const pdfSlots = {
+  page: 1,
+  pages: 1,
+  sectionPages: 1,
+  refs: {} as Record<string, number>,
+}
+
+export type PageNumberFormat =
+  | 'decimal'
+  | 'lower-roman'
+  | 'upper-roman'
+  | 'lower-alpha'
+  | 'upper-alpha'
+
+export function formatPageNumber(
+  n: number,
+  format: PageNumberFormat | string | undefined
+): string {
+  const v = Math.max(0, Math.floor(n))
+  if (format === 'lower-roman' || format === 'upper-roman') {
+    const roman = toRoman(v)
+    return format === 'upper-roman' ? roman : roman.toLowerCase()
+  }
+  if (format === 'lower-alpha' || format === 'upper-alpha') {
+    const a = toAlpha(v)
+    return format === 'upper-alpha' ? a.toUpperCase() : a
+  }
+  return String(v)
+}
+
+function toRoman(n: number) {
+  if (n <= 0) return '0'
+  const pairs: [number, string][] = [
+    [1000, 'M'],
+    [900, 'CM'],
+    [500, 'D'],
+    [400, 'CD'],
+    [100, 'C'],
+    [90, 'XC'],
+    [50, 'L'],
+    [40, 'XL'],
+    [10, 'X'],
+    [9, 'IX'],
+    [5, 'V'],
+    [4, 'IV'],
+    [1, 'I'],
+  ]
+  let s = ''
+  let x = n
+  for (const [v, g] of pairs) {
+    while (x >= v) {
+      s += g
+      x -= v
+    }
+  }
+  return s
+}
+
+function toAlpha(n: number) {
+  if (n <= 0) return '0'
+  let s = ''
+  let x = n
+  while (x > 0) {
+    x--
+    s = String.fromCharCode(97 + (x % 26)) + s
+    x = Math.floor(x / 26)
+  }
+  return s
+}
+
+export function applyPdfSlots(
+  props: Record<string, any> | undefined,
+  children: any
+) {
+  const slot = props?.['data-satori-pdf']
+  if (!slot) return children
+  const format = props['data-format'] as string | undefined
+  if (slot === 'page-number') return formatPageNumber(pdfSlots.page, format)
+  if (slot === 'total-pages') {
+    const n =
+      props['data-scope'] === 'section' ? pdfSlots.sectionPages : pdfSlots.pages
+    return formatPageNumber(n, format)
+  }
+  if (slot === 'page-ref') {
+    const key = String(props['data-target'] || '')
+    return formatPageNumber(pdfSlots.refs[key] ?? 0, format)
+  }
+  return children
+}
+
+export interface PageMarginRule {
+  name: string
+  declarations: Declaration[]
+}
+
+export interface PageRule {
+  prelude: string
+  declarations: Declaration[]
+  marginBoxes?: PageMarginRule[]
+}
+
+/** `@page` rules of the last `applyStyleSheets()` call. */
+export let pageRules: PageRule[] = []
 
 /** The size of the content box of a query container. */
 export interface ContainerSize {
@@ -227,6 +339,9 @@ export interface Validation {
  * Applies the stylesheets in the tree, which has no components, see
  * `resolveComponents()`. Without stylesheets, the tree is returned as is.
  */
+/** Custom properties registered with `inherits: false`. */
+export let nonInheritingCustom = new Set<string>()
+
 export async function applyStyleSheets(
   root: ReactNode,
   engine: LayoutEngine,
@@ -236,6 +351,8 @@ export async function applyStyleSheets(
 ): Promise<ReactNode> {
   const sheets: string[] = []
   collectStyleSheets(root, sheets, viewport)
+  pageRules = []
+  nonInheritingCustom = new Set()
   if (!sheets.length) return root
 
   const parsed: Item[][] = sheets.map((css) => JSON.parse(engine.parseCSS(css)))
@@ -251,9 +368,15 @@ export async function applyStyleSheets(
       (await checkSupportsDeclarations(parsed, validation.getError)),
   }
   const rules: Rule[] = []
+  pageRules = []
   for (const items of parsed) compileRules(items, null, [], rules, state)
   rankLayers(rules, state.layers)
   const initial = getInitialValues(state.properties)
+  nonInheritingCustom = new Set(
+    [...state.properties]
+      .filter(([, registered]) => !registered.inherits)
+      .map(([name]) => name)
+  )
   if (!rules.length && !initial) return root
 
   const roots: Node[] = []
@@ -324,13 +447,16 @@ function collectStyleSheets(
   viewport: Viewport
 ) {
   for (const child of normalizeChildren(node)) {
-    if (!isReactElement(child) || typeof child.type !== 'string') continue
+    if (!isReactElement(child)) continue
     const props = child.props || {}
-    if (child.type === 'style') {
+    const type = child.type
+    if (type === 'style') {
       if (props.media === undefined || matchesMedia(props.media, viewport)) {
         sheets.push(textContent(props.children))
       }
-    } else if (child.type !== 'svg') {
+    } else if (type !== 'svg') {
+      // Walk component children too. `@page` in a Document child must apply
+      // even if the component is not flattened yet.
       collectStyleSheets(props.children, sheets, viewport)
     }
   }
@@ -410,8 +536,20 @@ function compileRules(
         ...containers,
         parseContainerPrelude(item.c),
       ])
-    } else if (item.p !== undefined) {
-      registerProperty(item.p, item.b ?? [], state.properties)
+    } else if (item.g !== undefined) {
+      const decls = (item.b ?? []).filter(Array.isArray) as Declaration[]
+      const marginBoxes: PageMarginRule[] = []
+      for (const nested of item.b ?? []) {
+        if (!Array.isArray(nested) && nested.mg) {
+          marginBoxes.push({
+            name: String(nested.mg),
+            declarations: (nested.b ?? []).filter(
+              Array.isArray
+            ) as Declaration[],
+          })
+        }
+      }
+      pageRules.push({ prelude: item.g, declarations: decls, marginBoxes })
     } else if (item.l) {
       if (!item.b) {
         for (const name of item.l) {
@@ -423,6 +561,8 @@ function compileRules(
       const nested = [...layer, ...name]
       declareLayer(nested, state)
       compileRules(item.b, parent, nested, rules, state, containers)
+    } else if (item.p) {
+      registerProperty(item.p, item.b ?? [], state.properties)
     }
   }
   flush()
@@ -1157,9 +1297,7 @@ function getCustomProperties(style: Record<string, unknown> | undefined) {
  */
 function initialValuesFor(parent: Node | null, initial: InitialValues) {
   if (!parent) return initial.all
-  const custom = parent.custom
-  if (!custom) return []
-  return initial.notInherited.filter(([name]) => custom.has(name))
+  return initial.notInherited
 }
 
 /** Matches selectors from right to left. */
@@ -1615,7 +1753,7 @@ export function matchesMedia(text: string, viewport: Viewport): boolean {
     const features: Features = (name) => mediaFeature(name, viewport)
     if (typed && !['not', 'only', 'and', 'or'].includes(typed[2])) {
       const result =
-        (typed[2] === 'all' || typed[2] === 'screen') &&
+        (typed[2] === 'all' || typed[2] === media.type) &&
         (typed[3] === undefined ||
           matchesCondition(typed[3], (inner) =>
             matchesMediaGroup(inner, features)

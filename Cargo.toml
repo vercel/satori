@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/layout", "vendor/taffy"]
+members = ["crates/layout", "crates/pdf", "vendor/taffy"]
 # The crates in `vendor` are downloaded and patched by
 # `scripts/vendor-layout-crates.mjs`. Turborepo requires path dependencies to be
 # members.

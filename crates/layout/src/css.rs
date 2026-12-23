@@ -64,6 +64,8 @@ enum AtRulePrelude {
     Layer(Vec<String>),
     Container(String),
     Property(String),
+    Page(String),
+    PageMargin(String),
 }
 
 impl Rules {
@@ -109,6 +111,14 @@ impl<'i> AtRuleParser<'i> for Rules {
                     input.parse_comma_separated(layer_name)?,
                 ))
             }
+            "page" => Ok(AtRulePrelude::Page(rest(input))),
+            "top-left-corner" | "top-left" | "top-center" | "top-right"
+            | "top-right-corner" | "bottom-left-corner" | "bottom-left"
+            | "bottom-center" | "bottom-right" | "bottom-right-corner"
+            | "left-top" | "left-middle" | "left-bottom" | "right-top"
+            | "right-middle" | "right-bottom" => {
+                Ok(AtRulePrelude::PageMargin(name.to_string()))
+            }
             _ => Err(ParseError::unexpected_token()),
         }
     }
@@ -137,6 +147,15 @@ impl<'i> AtRuleParser<'i> for Rules {
             let body = Rules { nested: true }.body(input);
             return Ok(format!("{{\"p\":{},\"b\":{}}}", json(&name), body));
         }
+        if let AtRulePrelude::Page(prelude) = prelude {
+            // Same as a style rule: `margin` and `size` are declarations.
+            let body = Rules { nested: true }.body(input);
+            return Ok(format!("{{\"g\":{},\"b\":{}}}", json(&prelude), body));
+        }
+        if let AtRulePrelude::PageMargin(name) = prelude {
+            let body = Rules { nested: true }.body(input);
+            return Ok(format!("{{\"mg\":{},\"b\":{}}}", json(&name), body));
+        }
         let body = self.body(input);
         Ok(match prelude {
             AtRulePrelude::Media(query) => format!("{{\"m\":{},\"b\":{}}}", json(&query), body),
@@ -149,7 +168,10 @@ impl<'i> AtRuleParser<'i> for Rules {
             AtRulePrelude::Layer(names) if names.len() <= 1 => {
                 format!("{{\"l\":{},\"b\":{}}}", strings(&names), body)
             }
-            AtRulePrelude::Layer(_) | AtRulePrelude::Property(_) => {
+            AtRulePrelude::Layer(_)
+            | AtRulePrelude::Property(_)
+            | AtRulePrelude::Page(_)
+            | AtRulePrelude::PageMargin(_) => {
                 return Err(ParseError::unexpected_token());
             }
         })

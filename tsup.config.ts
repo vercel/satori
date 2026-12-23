@@ -8,7 +8,12 @@ const isStandaloneBuild = !!process.env.SATORI_STANDALONE
 export default defineConfig({
   entry: {
     [isStandaloneBuild ? 'standalone' : 'index']: 'src/index.ts',
-    ...(isStandaloneBuild ? {} : { experimental: 'src/experimental/index.ts' }),
+    ...(isStandaloneBuild
+      ? {}
+      : {
+          experimental: 'src/experimental/index.ts',
+          pdf: 'src/pdf.ts',
+        }),
     'jsx/index': 'src/jsx/index.ts',
     'jsx/jsx-runtime': 'src/jsx/jsx-runtime.ts',
   },
@@ -21,6 +26,7 @@ export default defineConfig({
   minify: process.env.NODE_ENV !== 'development',
   format: ['esm', 'cjs'],
   noExternal: ['twrnc', 'emoji-regex-xs'],
+  external: ['react'],
   esbuildOptions(options) {
     options.tsconfig = 'tsconfig.json'
     options.legalComments = 'external'

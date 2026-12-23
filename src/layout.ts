@@ -59,7 +59,7 @@ import type {
   ReplacedElementHandlers,
 } from './handler/compute.js'
 import type { ParsedTransformOrigin } from './transform-origin.js'
-import { CONTAINER_PROP } from './handler/stylesheet.js'
+import { CONTAINER_PROP, applyPdfSlots } from './handler/stylesheet.js'
 import {
   getInputContent,
   getSelectContent,
@@ -89,6 +89,8 @@ import {
   type FixedContainingBlock,
   type FixedElement,
 } from './fixed-position.js'
+import { placeTable } from './table/place.js'
+import type { DisplayList } from './display-list.js'
 
 /** An element drawn in a 3D rendering context, sorted by depth. */
 interface Plane {
@@ -234,6 +236,8 @@ export interface LayoutContext {
   vertical?: VerticalWriting
   /** Elements with an `id`, for `element()`, see `element-reference.ts`. */
   elements?: ElementReferences
+  /** Paint records for PDF. */
+  displayList?: DisplayList
 }
 
 export interface SatoriNode {
@@ -610,6 +614,7 @@ export default async function* layout(
   if (type === 'input') children = getInputContent(props, computedStyle, font)
   else if (type === 'select')
     children = getSelectContent(props, computedStyle, font)
+  children = applyPdfSlots(props, children)
 
   // Counters are changed in tree order, by elements that are displayed.
   const countersHidden =
@@ -807,7 +812,11 @@ export default async function* layout(
   // path and use it in all its children.
   const hasClipPath =
     computedStyle.clipPath && computedStyle.clipPath !== 'none'
-  if (computedStyle.overflow === 'hidden' || hasClipPath) {
+  if (
+    computedStyle.overflow === 'hidden' ||
+    computedStyle.overflow === 'clip' ||
+    hasClipPath
+  ) {
     newInheritableStyle._inheritedClipPathId = `satori_cp-${id}`
     newInheritableStyle._inheritedMaskId = `satori_om-${id}`
   }
@@ -1008,6 +1017,7 @@ export default async function* layout(
         debug,
         graphemeImages,
         pointScaleFactor: context.pointScaleFactor,
+        displayList: context.displayList,
         computeLayout: context.computeLayout,
       })
     : inlineBox || isContents
@@ -1086,6 +1096,7 @@ export default async function* layout(
       elementId: typeof props?.id === 'string' ? props.id : undefined,
       vertical: context.vertical,
       elements: context.elements,
+      displayList: context.displayList,
     })
     if (canLoadAdditionalAssets) {
       segmentsMissingFont.push(...(((await iter.next()).value as any) || []))
@@ -1095,6 +1106,9 @@ export default async function* layout(
     const added = childParent.children.slice(childCount)
     childOrders.push(added.length === 1 ? added[0].style.order || 0 : 0)
     iterators.push(iter)
+  }
+  if (node.table?.kind === 'table') {
+    placeTable(node, computedStyle.__tableLayout as string | undefined)
   }
   if (isBlockContainer) childInline.end()
   if (inlineBox) context.inline.closeBox(inlineBox)
@@ -1282,6 +1296,29 @@ export default async function* layout(
     { left, top, width, height },
     context.pointScaleFactor
   )
+  if (context.displayList && width && height) {
+    const fill = computedStyle.backgroundColor
+    if (typeof fill === 'string' && fill !== 'transparent') {
+      context.displayList.push({
+        t: 'rect',
+        x: paintBox.left,
+        y: paintBox.top,
+        width: paintBox.width,
+        height: paintBox.height,
+        fill,
+      })
+    }
+    if (node.semantics?.href) {
+      context.displayList.push({
+        t: 'link',
+        x: paintBox.left,
+        y: paintBox.top,
+        width: paintBox.width,
+        height: paintBox.height,
+        href: node.semantics.href,
+      })
+    }
+  }
 
   // Generate the rendered markup for the current node.
   if ((type === 'img' || isReplaced || type === 'svg') && isBoxCulled) {
@@ -1367,13 +1404,14 @@ export default async function* layout(
       const fragmentStyle = { ...computedStyle }
       // The fragments are clipped by the text of the whole box.
       fragmentStyle._backgroundClipTextId = id
-      if (!fragment.first) {
+      const cloneBox = computedStyle.boxDecorationBreak === 'clone'
+      if (!cloneBox && !fragment.first) {
         fragmentStyle.borderLeftWidth = 0
         fragmentStyle.paddingLeft = 0
         fragmentStyle.borderTopLeftRadius = 0
         fragmentStyle.borderBottomLeftRadius = 0
       }
-      if (!fragment.last) {
+      if (!cloneBox && !fragment.last) {
         fragmentStyle.borderRightWidth = 0
         fragmentStyle.paddingRight = 0
         fragmentStyle.borderTopRightRadius = 0
@@ -1438,6 +1476,38 @@ export default async function* layout(
   }
   for (const index of paintOrder) {
     childrenRenderResult += (await iterators[index].next([left, top])).value
+  }
+
+  const col = node.multicolLayout
+  if (
+    col &&
+    col.ruleStyle !== 'none' &&
+    col.ruleStyle !== 'hidden' &&
+    col.ruleWidth > 0
+  ) {
+    const pad = node.layout.padding
+    const border = node.layout.border
+    const x0 = left + border.left + pad.left
+    const y0 = top + border.top + pad.top
+    const dash =
+      col.ruleStyle === 'dashed'
+        ? `${col.ruleWidth * 3},${col.ruleWidth * 2}`
+        : col.ruleStyle === 'dotted'
+        ? `${col.ruleWidth},${col.ruleWidth}`
+        : undefined
+    for (let colI = 0; colI < col.count - 1; colI++) {
+      const ruleX =
+        x0 + (colI + 1) * col.columnWidth + colI * col.gap + col.gap / 2
+      childrenRenderResult += buildXMLString('line', {
+        x1: ruleX,
+        y1: y0,
+        x2: ruleX,
+        y2: y0 + col.height,
+        stroke: col.ruleColor,
+        'stroke-width': col.ruleWidth,
+        'stroke-dasharray': dash,
+      })
+    }
   }
 
   // The outline is drawn over the element and its in-flow descendants, and

@@ -466,11 +466,11 @@ describe('stylesheets', () => {
     const errors: string[] = []
     await satori(
       page(
-        <div className='c' style={{ display: 'table' as any }}>
+        <div className='c' style={{ display: 'run-in' as any }}>
           <div className='a'>A</div>
         </div>,
         `.c { container-type: inline-size; width: 100px }
-        .a { display: table }
+        .a { display: run-in }
         @container (width > 50px) { .a { color: red } }`
       ),
       {
@@ -481,6 +481,27 @@ describe('stylesheets', () => {
       }
     )
     expect(errors).toHaveLength(2)
+  })
+
+  it('css-properties-values-api: inherits:false uses initial-value on descendants', async () => {
+    await expectSame(
+      `@property --accent { syntax: "<color>"; inherits: false; initial-value: #a3a3a3 }
+      .card { --accent: #0070f3 }
+      .card { border-color: var(--accent) }
+      .card .dot { background: var(--accent) }`,
+      <div className='card' style={{ borderWidth: 2, borderStyle: 'solid' }}>
+        <div className='dot' style={{ width: 8, height: 8 }} />
+      </div>,
+      <div
+        style={{
+          borderWidth: 2,
+          borderStyle: 'solid',
+          borderColor: '#0070f3',
+        }}
+      >
+        <div style={{ width: 8, height: 8, background: '#a3a3a3' }} />
+      </div>
+    )
   })
 
   it('should not inherit registered custom properties without initial values', async () => {
@@ -751,7 +772,7 @@ describe('stylesheets', () => {
 
   it('should drop invalid declarations like browsers', async () => {
     await expectSame(
-      `.a { display: flex; display: table; flex-direction: column }
+      `.a { display: flex; display: run-in; flex-direction: column }
       .b { margin: 4px; margin: foo; transform: banana(1); color: red }
       .c {
         height: 10px;
@@ -759,9 +780,9 @@ describe('stylesheets', () => {
         background-image: image-set("a.png" 1x);
       }
       .d { cursor: pointer; transition: all 1s }
-      .e::before { content: "E"; display: table }
-      @supports (display: table) { .f { color: red } }
-      @supports not (display: table) { .g { color: green } }`,
+      .e::before { content: "E"; display: run-in }
+      @supports (display: run-in) { .f { color: red } }
+      @supports not (display: run-in) { .g { color: green } }`,
       <>
         <div className='a'>
           <span>1</span>
@@ -797,15 +818,15 @@ describe('stylesheets', () => {
 
     // Dropped declarations are passed to `onStyleError` once each, but not
     // the declarations of feature queries or rules that don't match.
-    const queries = `@supports (display: table) or (transform: banana(1)) {
+    const queries = `@supports (display: run-in) or (transform: banana(1)) {
       .x { color: red }
     }
-    @supports not (display: table) { .x { color: blue } }`
+    @supports not (display: run-in) { .x { color: blue } }`
     const errors: string[] = []
     await satori(
       <div>
         <style>
-          {`.x { display: table } .x { display: table }
+          {`.x { display: run-in } .x { display: run-in }
           .unused { margin: foo } ${queries}`}
         </style>
         <div className='x' />
@@ -835,7 +856,7 @@ describe('stylesheets', () => {
 
     // Inline styles still throw.
     await expect(
-      satori(<div style={{ display: 'table' }} />, {
+      satori(<div style={{ display: 'run-in' }} />, {
         width: 10,
         height: 10,
         fonts,
@@ -1249,5 +1270,61 @@ describe('stylesheets', () => {
       { width: 400, height: 220, fonts }
     )
     expect(await toImage(svg, 400)).toMatchImageSnapshot()
+  })
+
+  it('keeps nested inline em in a flex heading (css-inline-3)', async () => {
+    const svg = await satori(
+      <div className='card'>
+        <style>{`
+          .card {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            height: 100%;
+            width: 100%;
+            padding: 48px;
+            box-sizing: border-box;
+            background: linear-gradient(135deg, #f8fafc, #e0e7ff);
+            color: #0f172a;
+            & h1 {
+              margin: 0;
+              font-size: 56px;
+              line-height: 1.1;
+            }
+            & h1 em { font-style: normal; color: #6366f1 }
+            & ul { display: flex; gap: 12px; margin: 0; padding: 0 }
+            & li {
+              display: flex;
+              padding: 6px 18px;
+              border: 2px solid #6366f1;
+              border-radius: 999px;
+              color: #6366f1;
+              font-size: 22px;
+            }
+            & footer {
+              display: flex;
+              justify-content: space-between;
+              color: #64748b;
+              font-size: 20px;
+            }
+          }
+        `}</style>
+        <h1>
+          Style your images with <em>CSS</em>
+        </h1>
+        <ul>
+          <li>Selectors</li>
+          <li>Nesting</li>
+        </ul>
+        <footer>
+          <span>vercel/satori</span>
+          <span>og-playground</span>
+        </footer>
+      </div>,
+      { width: 800, height: 400, fonts: (await withBold()) as any }
+    )
+    expect(svg).toContain('#6366f1')
+    expect(svg).not.toMatch(/height="2"/)
+    expect(await toImage(svg, 800)).toMatchImageSnapshot()
   })
 })

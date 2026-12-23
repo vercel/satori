@@ -45,6 +45,7 @@ import { FontWeight, FontStyle } from '../font.js'
 import { MATH_FUNCTION, parseMath } from '../parser/math.js'
 import { isLonghandOf } from './shorthands.js'
 import { parseTextFit } from '../text/fit.js'
+import { parseImageRendering } from '../parser/image-rendering.js'
 import {
   extractCustomProperties,
   mergeVariables,
@@ -222,6 +223,19 @@ function parseLineShorthand(value: string | number, styles: Set<string>) {
 }
 
 function purify(name: string, value?: string | number) {
+  if (
+    typeof value === 'string' &&
+    !optOutPx.has(name) &&
+    /[\s,]/.test(value.trim())
+  ) {
+    return splitValues(value)
+      .map((t) =>
+        /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(t) && t !== '0' && t !== '-0'
+          ? t + 'px'
+          : t
+      )
+      .join(' ')
+  }
   const num = Number(value)
   if (isNaN(num)) return value
   if (!optOutPx.has(name)) return num + 'px'
@@ -355,6 +369,9 @@ function resolveLineHeight(
   fontSize: number,
   inheritedStyle: Record<string, string | number>
 ) {
+  // A number is a multiple of the element's font size, not a length.
+  // https://drafts.csswg.org/css-inline-3/#line-height-property
+  if (/^\s*-?[\d.]+\s*$/.test(value)) return parseFloat(value)
   const math = MATH_FUNCTION.test(value)
     ? parseMath(value, (length) =>
         lengthToNumber(length, fontSize, 0, inheritedStyle)
@@ -469,6 +486,18 @@ function handleSpecialCase(
     return { textFit: String(value).trim() }
   }
 
+  if (name === 'imageRendering') {
+    return { imageRendering: parseImageRendering(value) }
+  }
+
+  if (name === 'userSelect') {
+    const keyword = String(value).trim().toLowerCase()
+    if (!['auto', 'text', 'none', 'contain', 'all'].includes(keyword)) {
+      throw new Error(`Invalid \`user-select\` value: "${value}".`)
+    }
+    return { userSelect: keyword }
+  }
+
   // `normal` spacing is no extra spacing.
   if (
     (name === 'letterSpacing' || name === 'wordSpacing') &&
@@ -520,6 +549,74 @@ function handleSpecialCase(
 
   if (name === 'aspectRatio') {
     return parseAspectRatio(value)
+  }
+
+  if (name === 'columns') {
+    const parts = splitValues(String(value))
+    let columnWidth: string | number = 'auto'
+    let columnCount: string | number = 'auto'
+    for (const part of parts) {
+      const token = String(part).trim()
+      if (!token || token === 'auto') continue
+      if (/^\d+$/.test(token)) columnCount = token
+      else columnWidth = token
+    }
+    return { columnWidth, columnCount }
+  }
+
+  if (name === 'columnRule') {
+    let columnRuleWidth: string | number = 0
+    let columnRuleStyle = 'none'
+    let columnRuleColor: string | undefined
+    const styles = {
+      none: 1,
+      hidden: 1,
+      dotted: 1,
+      dashed: 1,
+      solid: 1,
+      double: 1,
+      groove: 1,
+      ridge: 1,
+      inset: 1,
+      outset: 1,
+    }
+    for (const part of splitValues(String(value))) {
+      const token = String(part)
+      if (styles[token]) columnRuleStyle = token
+      else if (isColor(token) || token.toLowerCase() === 'currentcolor') {
+        columnRuleColor = token
+      } else columnRuleWidth = token
+    }
+    return {
+      columnRuleWidth,
+      columnRuleStyle,
+      ...(columnRuleColor ? { columnRuleColor } : {}),
+    }
+  }
+
+  if (
+    name === 'columnCount' ||
+    name === 'columnWidth' ||
+    name === 'columnGap' ||
+    name === 'columnSpan' ||
+    name === 'columnFill' ||
+    name === 'columnRuleWidth' ||
+    name === 'columnRuleStyle' ||
+    name === 'columnRuleColor' ||
+    name === 'boxDecorationBreak' ||
+    name === 'breakBefore' ||
+    name === 'breakAfter' ||
+    name === 'breakInside' ||
+    name === 'pageBreakBefore' ||
+    name === 'pageBreakAfter' ||
+    name === 'pageBreakInside' ||
+    name === 'orphans' ||
+    name === 'widows' ||
+    name === 'page' ||
+    name === 'captionSide' ||
+    name === 'tableLayout'
+  ) {
+    return { [name]: value }
   }
 
   // `overflow: <x> <y>`.
@@ -587,6 +684,9 @@ function handleSpecialCase(
   }
 
   if (name === 'lineHeight') {
+    if (typeof value === 'string' && /^-?[\d.]+$/.test(value.trim())) {
+      return { lineHeight: value.trim() }
+    }
     return { lineHeight: purify(name, value) }
   }
 

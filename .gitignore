@@ -32,3 +32,5 @@ playground/public/spec
 
 # The images of `pnpm fidelity`
 test/fidelity/output/
+test/pdf-visual-out/
+test/map-liberty-out/

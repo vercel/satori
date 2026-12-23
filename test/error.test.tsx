@@ -9,13 +9,13 @@ describe('Error', () => {
 
   it('should throw for unsupported display values', async () => {
     await expect(
-      satori(<div style={{ display: 'table' }}>Test</div>, {
+      satori(<div style={{ display: 'run-in' }}>Test</div>, {
         width: 10,
         height: 10,
         fonts,
       })
     ).rejects.toThrowError(
-      `Invalid value for CSS property "display". Allowed values: "block" | "flow-root" | "list-item" | "flex" | "-webkit-flex" | "-webkit-box" | "grid" | "inline" | "inline-block" | "inline-flex" | "-webkit-inline-flex" | "inline-grid" | "contents" | "none". Received: "table".`
+      /Invalid value for CSS property "display".*Received: "run-in"/
     )
   })
 
@@ -115,7 +115,7 @@ describe('Error', () => {
       <div style={{ display: 'flex', width: 100, height: 100 }}>
         <div
           style={{
-            display: 'table',
+            display: 'run-in',
             transform: 'wobble(3)',
             backgroundImage: 'foo(1)',
             overflow: 'sideways',

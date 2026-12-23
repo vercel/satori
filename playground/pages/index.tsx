@@ -6,6 +6,20 @@ import copy from 'copy-to-clipboard'
 import * as fflate from 'fflate'
 import { Base64 } from 'js-base64'
 import packageJson from 'satori/package.json'
+import {
+  Document,
+  Page,
+  PageBreak,
+  Keep,
+  View,
+  Text,
+  Link,
+  Image,
+  PageNumber,
+  TotalPages,
+  PageReference,
+} from 'satori/pdf'
+import { Map } from '../components/map'
 
 import categories, {
   DEFAULT_EXAMPLE,
@@ -137,11 +151,15 @@ export default function Playground() {
         ...sizeOf(shared.id),
         ...shared.settings,
       }))
+      const next = findExample(shared.id)
+      if (next?.renderType) setRenderType(next.renderType)
     } else {
       const id = params.get('example')
       if (id && findExample(id)) {
         setActiveId(id)
         setSettings((prev) => ({ ...prev, ...sizeOf(id) }))
+        const next = findExample(id)
+        if (next?.renderType) setRenderType(next.renderType)
       }
     }
     setHydrated(true)
@@ -179,6 +197,8 @@ export default function Playground() {
   const select = useCallback((id: string) => {
     setActiveId(id)
     setSettings((prev) => ({ ...prev, ...sizeOf(id) }))
+    const next = findExample(id)
+    if (next?.renderType) setRenderType(next.renderType)
     setSidebarOpen(false)
     window.history.replaceState(
       null,
@@ -240,6 +260,7 @@ export default function Playground() {
       <PreviewPanel
         settings={settings}
         renderType={renderType}
+        fileBase={example.id}
         onSettings={onSettings}
         onRenderType={setRenderType}
       />
@@ -316,7 +337,23 @@ export default function Playground() {
           onClose={() => setSidebarOpen(false)}
         />
         <main className='main'>
-          <LiveProvider code={code}>
+          <LiveProvider
+            code={code}
+            scope={{
+              Document,
+              Page,
+              PageBreak,
+              Keep,
+              View,
+              Text,
+              Link,
+              Image,
+              Map,
+              PageNumber,
+              TotalPages,
+              PageReference,
+            }}
+          >
             {hydrated ? (
               <PanelGroup
                 key={mobile ? 'vertical' : 'horizontal'}

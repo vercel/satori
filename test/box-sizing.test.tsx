@@ -2,6 +2,7 @@ import { it, describe, expect } from 'vitest'
 
 import { toImage } from './utils.js'
 import satori from '../src/index.js'
+import { lastLayoutRoot } from '../src/satori.js'
 
 // A 40x20 image, red on the left and blue on the right.
 const image =
@@ -119,5 +120,113 @@ describe('box sizing', () => {
       { width: 400, height: 100, fonts: [] }
     )
     expect(await toImage(svg, 400)).toMatchImageSnapshot()
+  })
+
+  it('sizes a 100% child in the content box of a padded flex item', async () => {
+    await satori(
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        <div
+          style={{
+            width: 64,
+            height: 64,
+            padding: 4,
+            backgroundColor: '#fff',
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              height: '100%',
+              backgroundColor: '#0f172a',
+            }}
+          />
+        </div>
+      </div>,
+      { width: 200, height: 200, fonts: [] }
+    )
+    const col = lastLayoutRoot!.children[0]
+    const frame = col.children[0]
+    const fill = frame.children[0]
+    expect(frame.layout.width).toBe(72)
+    expect(frame.layout.height).toBe(72)
+    expect(frame.layout.padding.left).toBe(4)
+    expect(fill.layout.width).toBe(64)
+    expect(fill.layout.height).toBe(64)
+    expect(fill.layout.left + fill.layout.width).toBeLessThanOrEqual(
+      frame.layout.width - frame.layout.padding.right + 0.01
+    )
+    expect(fill.layout.top + fill.layout.height).toBeLessThanOrEqual(
+      frame.layout.height - frame.layout.padding.bottom + 0.01
+    )
+  })
+
+  it('keeps padding around a 100% child in a 100vh overflow flex column', async () => {
+    await satori(
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          width: 262,
+          height: '100%',
+          overflow: 'hidden',
+          boxSizing: 'border-box',
+          padding: '38px 19px',
+        }}
+      >
+        <div style={{ flex: 1 }} />
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            flexShrink: 0,
+          }}
+        >
+          <div
+            style={{
+              width: 64,
+              height: 64,
+              padding: 4,
+              backgroundColor: '#fff',
+              borderRadius: 8,
+            }}
+          >
+            <div
+              style={{
+                width: '100%',
+                height: '100%',
+                backgroundColor: '#0f172a',
+              }}
+            />
+          </div>
+        </div>
+      </div>,
+      { width: 262, height: 200, fonts: [] }
+    )
+    const walk = (
+      n: {
+        layout: { width: number; height: number; padding: { left: number } }
+        children: any[]
+      },
+      acc: typeof n[]
+    ) => {
+      if (n.layout.padding.left === 4 && Math.abs(n.layout.width - 72) < 20)
+        acc.push(n)
+      for (const c of n.children) walk(c, acc)
+      return acc
+    }
+    const frames = walk(lastLayoutRoot as never, [])
+    const frame = frames[0]
+    expect(frame).toBeTruthy()
+    const fill = frame!.children[0]
+    expect(fill.layout.width).toBe(64)
+    expect(fill.layout.height).toBe(64)
+    expect(fill.layout.left + fill.layout.width).toBeLessThanOrEqual(
+      frame!.layout.width - frame!.layout.padding.right + 0.01
+    )
+    expect(fill.layout.top + fill.layout.height).toBeLessThanOrEqual(
+      frame!.layout.height - frame!.layout.padding.bottom + 0.01
+    )
   })
 })

@@ -20,8 +20,11 @@ import {
 } from '../utils.js'
 import {
   LayoutNode,
+  isAbsolutelyPositioned,
+  type BreakValue,
   type LayoutStyle,
   type Length,
+  type TableKind,
 } from '../layout-engine/index.js'
 import { resolveImageData } from './image.js'
 import { isListBox } from '../form-control.js'
@@ -157,6 +160,55 @@ const DISPLAY_TYPES: Record<
   'inline-grid': ['inline', 'grid'],
   contents: ['contents', 'contents'],
   none: ['none', 'none'],
+  // Taffy has no table formatting context. node.table.kind is the CSS table
+  // internal display. Rows are block boxes so they exist for fragmentation.
+  table: ['block', 'block'],
+  'inline-table': ['inline', 'block'],
+  'table-row': ['block', 'block'],
+  'table-header-group': ['block', 'block'],
+  'table-footer-group': ['block', 'block'],
+  'table-row-group': ['block', 'block'],
+  'table-column': ['none', 'none'],
+  'table-column-group': ['none', 'none'],
+  'table-cell': ['block', 'flow-root'],
+  'table-caption': ['block', 'block'],
+}
+
+const TABLE_KIND: Record<string, TableKind> = {
+  table: 'table',
+  'inline-table': 'table',
+  'table-caption': 'caption',
+  'table-row': 'row',
+  'table-cell': 'cell',
+  'table-header-group': 'header-group',
+  'table-footer-group': 'footer-group',
+  'table-row-group': 'row-group',
+  'table-column': 'column',
+  'table-column-group': 'column-group',
+}
+
+const BREAK_MAP: Record<string, BreakValue> = {
+  auto: 'auto',
+  avoid: 'avoid',
+  'avoid-page': 'avoid-page',
+  'avoid-column': 'avoid-column',
+  page: 'page',
+  column: 'column',
+  always: 'always',
+  left: 'left',
+  right: 'right',
+  recto: 'recto',
+  verso: 'verso',
+}
+
+const BREAK_INSIDE_MAP: Record<
+  string,
+  'auto' | 'avoid' | 'avoid-page' | 'avoid-column'
+> = {
+  auto: 'auto',
+  avoid: 'avoid',
+  'avoid-page': 'avoid-page',
+  'avoid-column': 'avoid-column',
 }
 
 const LIST_ELEMENTS = new Set(['ul', 'ol', 'menu', 'dir'])
@@ -233,6 +285,7 @@ export const ROOT_STYLE: Record<string, string | number> = {
   lineHeight: 'normal',
   color: 'black',
   whiteSpace: 'normal',
+  imageRendering: 'auto',
 }
 
 const CSS_WIDE_KEYWORDS = new Set([
@@ -644,6 +697,171 @@ export default async function compute(
   style.__innerDisplay = innerDisplay
   style.__listItem = (style.display === 'list-item') as any
   layout.display = innerDisplay === 'inline' ? 'block' : innerDisplay
+  const tableDisplay = String(style.display || '')
+  const tableKind = TABLE_KIND[tableDisplay]
+  if (tableKind) {
+    node.table = {
+      kind: tableKind,
+      colSpan: Math.max(1, parseInt(props?.colSpan ?? props?.colspan, 10) || 1),
+      rowSpan: Math.max(1, parseInt(props?.rowSpan ?? props?.rowspan, 10) || 1),
+      header: type === 'th',
+    }
+    style.__tableKind = tableKind as any
+    if (tableKind === 'table') {
+      const tl = v(
+        style.tableLayout,
+        { auto: 'auto', fixed: 'fixed' },
+        'auto'
+      ) as 'auto' | 'fixed'
+      style.__tableLayout = tl
+      node.table.tableLayout = tl
+      const side = String(
+        (style as { captionSide?: string }).captionSide || ''
+      ).toLowerCase()
+      node.table.captionSide = side === 'bottom' ? 'bottom' : 'top'
+    }
+  }
+
+  const pageBreakAlias: Record<string, string> = {
+    auto: 'auto',
+    always: 'page',
+    avoid: 'avoid',
+    left: 'left',
+    right: 'right',
+  }
+  const pageBreakInsideAlias: Record<string, string> = {
+    auto: 'auto',
+    avoid: 'avoid',
+  }
+  const mappedBreak = (
+    longhand: unknown,
+    pageBreak: unknown,
+    inside: boolean
+  ) => {
+    if (longhand != null && longhand !== '') return longhand
+    if (pageBreak == null || pageBreak === '') return longhand
+    const table = inside ? pageBreakInsideAlias : pageBreakAlias
+    return table[String(pageBreak)] ?? pageBreak
+  }
+  const pageBreakBefore = mappedBreak(
+    style.breakBefore,
+    style.pageBreakBefore,
+    false
+  )
+  const pageBreakAfter = mappedBreak(
+    style.breakAfter,
+    style.pageBreakAfter,
+    false
+  )
+  const pageBreakInside = mappedBreak(
+    style.breakInside,
+    style.pageBreakInside,
+    true
+  )
+  node.fragmentation = {
+    breakBefore: v(pageBreakBefore, BREAK_MAP, 'auto') as BreakValue,
+    breakAfter: v(pageBreakAfter, BREAK_MAP, 'auto') as BreakValue,
+    breakInside: v(pageBreakInside, BREAK_INSIDE_MAP, 'auto') as
+      | 'auto'
+      | 'avoid'
+      | 'avoid-page'
+      | 'avoid-column',
+    orphans: Math.max(1, Number(style.orphans ?? inheritedStyle.orphans) || 2),
+    widows: Math.max(1, Number(style.widows ?? inheritedStyle.widows) || 2),
+    lineHeight: 16,
+    page: typeof style.page === 'string' ? style.page : undefined,
+    boxDecorationBreak: v(
+      style.boxDecorationBreak,
+      { slice: 'slice', clone: 'clone' },
+      'slice'
+    ) as 'slice' | 'clone',
+    columnSpan: v(style.columnSpan, { none: 'none', all: 'all' }, 'none') as
+      | 'none'
+      | 'all',
+  }
+
+  const fontSize = Number(style.fontSize ?? inheritedStyle.fontSize) || 16
+  const lineHeightRaw = style.lineHeight ?? inheritedStyle.lineHeight
+  const lineHeightPx =
+    lineHeightRaw === undefined || lineHeightRaw === 'normal'
+      ? fontSize * 1.2
+      : typeof lineHeightRaw === 'number'
+      ? lineHeightRaw * fontSize
+      : /^\s*-?[\d.]+\s*$/.test(String(lineHeightRaw))
+      ? parseFloat(String(lineHeightRaw)) * fontSize
+      : lengthToNumber(
+          String(lineHeightRaw),
+          fontSize,
+          fontSize,
+          inheritedStyle
+        ) ?? fontSize * 1.2
+  if (node.fragmentation) node.fragmentation.lineHeight = lineHeightPx
+  style.boxDecorationBreak = node.fragmentation.boxDecorationBreak
+  const columnCountRaw = style.columnCount
+  const columnWidthRaw = style.columnWidth
+  const hasColumns =
+    (columnCountRaw !== undefined && columnCountRaw !== 'auto') ||
+    (columnWidthRaw !== undefined && columnWidthRaw !== 'auto')
+  if (
+    hasColumns &&
+    (innerDisplay === 'block' || innerDisplay === 'flow-root')
+  ) {
+    const gapRaw = style.columnGap
+    const gap =
+      gapRaw === undefined || gapRaw === 'normal'
+        ? fontSize
+        : typeof gapRaw === 'number'
+        ? gapRaw
+        : lengthToNumber(String(gapRaw), fontSize, 0, inheritedStyle) ??
+          fontSize
+    const count =
+      columnCountRaw === undefined || columnCountRaw === 'auto'
+        ? ('auto' as const)
+        : Math.max(1, parseInt(String(columnCountRaw), 10) || 1)
+    const colWidth =
+      columnWidthRaw === undefined || columnWidthRaw === 'auto'
+        ? ('auto' as const)
+        : typeof columnWidthRaw === 'number'
+        ? columnWidthRaw
+        : lengthToNumber(String(columnWidthRaw), fontSize, 0, inheritedStyle) ??
+          ('auto' as const)
+    node.multicol = {
+      columnCount: count,
+      columnWidth: colWidth,
+      columnGap: gap,
+      columnFill: v(
+        style.columnFill,
+        { balance: 'balance', auto: 'auto', 'balance-all': 'balance-all' },
+        'balance'
+      ) as 'balance' | 'auto' | 'balance-all',
+      columnRuleWidth:
+        typeof style.columnRuleWidth === 'number'
+          ? style.columnRuleWidth
+          : lengthToNumber(
+              String(style.columnRuleWidth ?? 0),
+              fontSize,
+              0,
+              inheritedStyle
+            ) ?? 0,
+      columnRuleStyle: String(style.columnRuleStyle || 'none'),
+      columnRuleColor: String(
+        style.columnRuleColor || style.color || inheritedStyle.color || 'black'
+      ),
+    }
+  }
+  style.orphans = node.fragmentation.orphans
+  style.widows = node.fragmentation.widows
+  node.semantics = {
+    type,
+    id: typeof props?.id === 'string' ? props.id : undefined,
+    href: typeof props?.href === 'string' ? props.href : undefined,
+    alt: typeof props?.alt === 'string' ? props.alt : undefined,
+    lang: typeof props?.lang === 'string' ? props.lang : undefined,
+    role: typeof props?.role === 'string' ? props.role : undefined,
+    scope: typeof props?.scope === 'string' ? props.scope : undefined,
+    headers: typeof props?.headers === 'string' ? props.headers : undefined,
+    header: type === 'th',
+  }
 
   // The inline base direction, which is inherited. Flex rows, grid columns
   // and lines of text start at the right with `rtl`.
@@ -710,8 +928,8 @@ export default async function compute(
         center: 'center',
         start: 'start',
         end: 'end',
-        left: 'start',
-        right: 'end',
+        left: 'left',
+        right: 'right',
         'flex-start': 'flex-start',
         'flex-end': 'flex-end',
         stretch: 'stretch',
@@ -728,8 +946,8 @@ export default async function compute(
       style.justifyItems,
       {
         ...ITEM_ALIGNMENT,
-        left: 'start',
-        right: 'end',
+        left: 'left',
+        right: 'right',
         normal: null,
         legacy: null,
       },
@@ -741,8 +959,8 @@ export default async function compute(
       style.justifySelf,
       {
         ...ITEM_ALIGNMENT,
-        left: 'start',
-        right: 'end',
+        left: 'left',
+        right: 'right',
         normal: null,
         auto: null,
       },
@@ -751,7 +969,6 @@ export default async function compute(
     ) ?? undefined
 
   if (layout.display === 'grid') {
-    const fontSize = (style.fontSize ?? inheritedStyle.fontSize) as number
     const resolveLength = (length: string) =>
       lengthToNumber(length, fontSize, 0, inheritedStyle)
     layout.gridTemplateColumns = lenient(
@@ -826,25 +1043,6 @@ export default async function compute(
     'flexWrap'
   )
 
-  // `left` and `right` are physical. On the inline axis, they're the end and
-  // the start with `rtl`, and otherwise they're the start.
-  if (isRTL) {
-    const PHYSICAL = { left: 'end', right: 'start' } as const
-    const isInlineAxis =
-      layout.display === 'grid' ||
-      (layout.display === 'flex' &&
-        (layout.flexDirection === 'row' ||
-          layout.flexDirection === 'row-reverse'))
-    if (isInlineAxis && PHYSICAL[style.justifyContent as string]) {
-      layout.justifyContent = PHYSICAL[style.justifyContent as string]
-    }
-    for (const prop of ['justifyItems', 'justifySelf'] as const) {
-      if (PHYSICAL[style[prop] as string]) {
-        layout[prop] = PHYSICAL[style[prop] as string]
-      }
-    }
-  }
-
   if (typeof style.gap !== 'undefined') {
     layout.rowGap = layout.columnGap = style.gap as number
   }
@@ -905,18 +1103,14 @@ export default async function compute(
   }
   style.overflowX = overflowX
   style.overflowY = overflowY
-  // Whether the content is clipped on any axis.
   style.overflow =
-    overflowX === 'visible' && overflowY === 'visible' ? 'visible' : 'hidden'
-  const LAYOUT_OVERFLOW = {
-    visible: 'visible',
-    clip: 'clip',
-    hidden: 'hidden',
-    auto: 'hidden',
-    scroll: 'scroll',
-  } as const
-  layout.overflowX = LAYOUT_OVERFLOW[overflowX]
-  layout.overflowY = LAYOUT_OVERFLOW[overflowY]
+    overflowX === 'visible' && overflowY === 'visible'
+      ? 'visible'
+      : overflowX === 'clip' && overflowY === 'clip'
+      ? 'clip'
+      : 'hidden'
+  layout.overflowX = overflowX
+  layout.overflowY = overflowY
 
   layout.marginTop = asPointAutoPercentageLength(
     style.marginTop || 0,
@@ -1011,8 +1205,7 @@ export default async function compute(
     'position'
   )
   style.position = position
-  layout.position =
-    position === 'absolute' || position === 'fixed' ? 'absolute' : 'relative'
+  layout.position = position
 
   // Floats only apply in block containers, see `layout()`.
   const inlineStart = isRTL ? 'right' : 'left'
@@ -1030,7 +1223,9 @@ export default async function compute(
     'float'
   )
   layout.float =
-    float === 'none' || layout.position === 'absolute' ? undefined : float
+    float === 'none' || isAbsolutelyPositioned(layout.position)
+      ? undefined
+      : float
   layout.clear = v(
     style.clear,
     {
@@ -1071,6 +1266,16 @@ export default async function compute(
 
   layout.replaced =
     type === 'img' || type === 'svg' || !!replacedElements?.[type]
+
+  const specifiedSelect = String(style.userSelect ?? 'auto').toLowerCase()
+  const parentSelect =
+    inheritedStyle._userSelectUsed === 'none' ? 'none' : 'text'
+  style._userSelectUsed =
+    specifiedSelect === 'none'
+      ? 'none'
+      : specifiedSelect === 'auto'
+      ? parentSelect
+      : 'text'
 
   return [style, inheritable(style)]
 }

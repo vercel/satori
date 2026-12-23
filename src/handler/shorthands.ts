@@ -90,6 +90,8 @@ const LONGHANDS: Record<string, string[]> = {
   flex: ['flexGrow', 'flexShrink', 'flexBasis'],
   flexFlow: ['flexDirection', 'flexWrap'],
   gap: ['rowGap', 'columnGap'],
+  columns: ['columnWidth', 'columnCount'],
+  columnRule: ['columnRuleWidth', 'columnRuleStyle', 'columnRuleColor'],
   grid: ['gridTemplate', 'gridAutoRows', 'gridAutoColumns', 'gridAutoFlow'],
   gridTemplate: [
     'gridTemplateRows',

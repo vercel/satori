@@ -2,6 +2,14 @@ import { it, describe, expect, beforeEach, afterEach, vi } from 'vitest'
 
 import { initFonts, toImage } from './utils.js'
 import satori from '../src/index.js'
+import {
+  parseImageRendering,
+  pdfInterpolate,
+  svgImageRendering,
+} from '../src/parser/image-rendering.js'
+import { scaleImageForRendering } from '../src/builder/nearest-image.js'
+import { encodePNG } from '../src/experimental/png.js'
+import { arrayBufferToBase64 } from '../src/handler/image.js'
 
 const PNG_SAMPLE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAPCAYAAADkmO9VAAAAAXNSR0IArs4c6QAAAIRlWElmTU0AKgAAAAgABQESAAMAAAABAAEAAAEaAAUAAAABAAAASgEbAAUAAAABAAAAUgEoAAMAAAABAAIAAIdpAAQAAAABAAAAWgAAAAAAAABIAAAAAQAAAEgAAAABAAOgAQADAAAAAQABAACgAgAEAAAAAQAAABSgAwAEAAAAAQAAAA8AAAAAVtc7bQAAAAlwSFlzAAALEwAACxMBAJqcGAAAAVlpVFh0WE1MOmNvbS5hZG9iZS54bXAAAAAAADx4OnhtcG1ldGEgeG1sbnM6eD0iYWRvYmU6bnM6bWV0YS8iIHg6eG1wdGs9IlhNUCBDb3JlIDYuMC4wIj4KICAgPHJkZjpSREYgeG1sbnM6cmRmPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5LzAyLzIyLXJkZi1zeW50YXgtbnMjIj4KICAgICAgPHJkZjpEZXNjcmlwdGlvbiByZGY6YWJvdXQ9IiIKICAgICAgICAgICAgeG1sbnM6dGlmZj0iaHR0cDovL25zLmFkb2JlLmNvbS90aWZmLzEuMC8iPgogICAgICAgICA8dGlmZjpPcmllbnRhdGlvbj4xPC90aWZmOk9yaWVudGF0aW9uPgogICAgICA8L3JkZjpEZXNjcmlwdGlvbj4KICAgPC9yZGY6UkRGPgo8L3g6eG1wbWV0YT4KGV7hBwAAA1FJREFUOBGNVFtME0EUnd3S3T5paamRxidoihRKRVGJkaDBRCFNiMkSP9QPiaHhgwRREwOGEUn8MfERIDEqMfxZEtEoSviQGh8Qg4YagQCipVIepdoWSh+03XFndRXkx/uxc+fOPWfO3nt3AfhtDGMTCf6VK3PFFRVTDADdGhyDEJEAAUI4z+7Mzmj1t6bwewhIIY5XPgkDICRYAMZ1Vmv0FkEsH5qcFKFd+bKRDwPUsa6uzT4BVNVZBbVJ2lMBScDPqtm65vzm54yNEXWUdyRwDomVYbL2doe8uDjYtrgYOUpRsUggEBxXK1H+lg3B8wJZU0/jHcmyuNr9w+1eCCxok8PJLYo3inWYDCLIKyWNRoZXOTNDq0pLqWyzWbQ8MoJCuSZasRQKB1sGiQMC4SxayhPLVN5t8gxkSM0MO/1OWU2ixorP096n8SUT2e2XWQh7k+rr8wNFRWc3arTKYplE5I2RbIKmpSrLd7enrdqkrdxXWJE25VJ7iFCi3nPDr/MpKXdoVu4MOV+7Ol1vg/og6bQ72aRftxdx9QMAoXVXFZJAYXqmcmfUuTRVKLIvyPI+b/X9kDbNP3o4p99fAooIMnpAv0cnl6fQYNF9/dXJ/msYa2+wJwD83RQcEBozYJtQDWnTDQpYW5aG2svD2oJw8nYDq8zNFROaFBkxMhrv9tTerj5+ugfktTkwlp8Agnty9mcU8IYfD0jgi9g+E7BE9lW1RmLRWb3ZpCRpWuy1Wucle3anqvzr67LGnj6wMUaq3DgU5wD8G2KOVTOEu81AyJeBlJSMijXJy7RCop1ou6Yaugv18aZGg+7chYxwWWYOBhuZBk7FXzIc48HYESwLwhinnSDePRsbLC3oi8/4LEvmg4Th8BFSGYvHfP39A/Hxb/dwvmd4+I8yAb9KIQ5yNUAdkBFj//smx2N2BxtGEf/o/KcXX6YTL6Pegvt1e590fB2yQeoghHGct9LWEPKHDQw/9VSuaWw6RwkWLXrNZA6d5NJRKlnGJV6VR7f6VQXSVU0RgnhF3LdLcJ173nXmYiyhPhGNBlxikdQx9/FmYyUEIeF8Jea//d7eMrXNBqQCAJMJ/r/rmqasTEAIcUCCk/rIj+OQ/7NAbg/XNEPA/QQBqVjfA25FYgAAAABJRU5ErkJggg=='
@@ -47,10 +55,25 @@ beforeEach(() => {
       }
     }
 
-    if (url.endsWith('.svg')) {
+    if (url.includes('svg-utf8')) {
       return {
+        ok: true,
         headers: {
-          get: () => 'image/svg+xml',
+          get: () => 'image/svg+xml; charset=utf-8',
+        },
+        text: async () =>
+          '<svg width="20" height="10" xmlns="http://www.w3.org/2000/svg"><text>Södertälje</text></svg>',
+      }
+    }
+
+    if (url.endsWith('.svg') || url.includes('svg-charset')) {
+      return {
+        ok: true,
+        headers: {
+          get: () =>
+            url.includes('svg-charset')
+              ? 'image/svg+xml; charset=utf-8'
+              : 'image/svg+xml',
         },
         text: async () =>
           '<svg width="116.15" height="100" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M57.5 0L115 100H0L57.5 0z"/></svg>',
@@ -361,6 +384,26 @@ describe('Image', () => {
       { width: 100, height: 100, fonts }
     )
     expect(await toImage(svg, 100)).toMatchImageSnapshot()
+  })
+
+  it('should load SVG images that contain non-Latin-1 text', async () => {
+    const svg = await satori(
+      <div style={{ width: '100%', height: '100%', display: 'flex' }}>
+        <img width='100%' src='https://example.com/map?svg-utf8=1' />
+      </div>,
+      { width: 100, height: 100, fonts }
+    )
+    expect(svg.includes('data:image/svg+xml;base64,')).toBe(true)
+  })
+
+  it('should load SVG when Content-Type has charset', async () => {
+    const svg = await satori(
+      <div style={{ width: '100%', height: '100%', display: 'flex' }}>
+        <img width='100%' src='https://example.com/map?svg-charset=1' />
+      </div>,
+      { width: 100, height: 100, fonts }
+    )
+    expect(svg.includes('data:image/svg+xml')).toBe(true)
   })
 
   it('should support SVG images and percentage with correct aspect ratio', async () => {
@@ -1308,5 +1351,142 @@ describe('Image error reporting', () => {
     const output = await renderRemoteImage()
     expect(output).toContain('Unsupported image type')
     expect(output).toContain('text/html')
+  })
+
+  it('parses image-rendering keywords and aliases', () => {
+    expect(parseImageRendering('auto')).toBe('auto')
+    expect(parseImageRendering('smooth')).toBe('smooth')
+    expect(parseImageRendering('high-quality')).toBe('high-quality')
+    expect(parseImageRendering('pixelated')).toBe('pixelated')
+    expect(parseImageRendering('crisp-edges')).toBe('crisp-edges')
+    expect(parseImageRendering('optimizeQuality')).toBe('smooth')
+    expect(parseImageRendering('optimizeSpeed')).toBe('crisp-edges')
+    expect(() => parseImageRendering('bicubic')).toThrow('image-rendering')
+  })
+
+  it('maps image-rendering to SVG and PDF', () => {
+    expect(svgImageRendering('pixelated')).toBe('pixelated')
+    expect(svgImageRendering('crisp-edges')).toBe('crisp-edges')
+    expect(svgImageRendering('optimizeSpeed')).toBe('crisp-edges')
+    expect(svgImageRendering('smooth')).toBe('optimizeQuality')
+    expect(svgImageRendering('auto')).toBeUndefined()
+    expect(pdfInterpolate('pixelated', 'photo')).toBe(false)
+    expect(pdfInterpolate('crisp-edges', 'generated')).toBe(false)
+    expect(pdfInterpolate('smooth', 'photo')).toBe(true)
+    expect(pdfInterpolate('auto', 'photo')).toBe(true)
+    expect(pdfInterpolate('auto', 'generated')).toBe(true)
+  })
+
+  function pixelArtDataUri() {
+    const rgba = new Uint8Array([
+      255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255,
+    ])
+    return `data:image/png;base64,${arrayBufferToBase64(encodePNG(rgba, 2, 2))}`
+  }
+
+  it('nearest-neighbor upsamples PNG data URIs for pixelated and crisp-edges', () => {
+    const art = pixelArtDataUri()
+    expect(scaleImageForRendering(art, 40, 40, 'smooth')).toBe(art)
+    expect(scaleImageForRendering(art, 2, 2, 'pixelated')).toBe(art)
+    const pixelated = scaleImageForRendering(art, 40, 40, 'pixelated')
+    expect(pixelated).not.toBe(art)
+    expect(pixelated?.startsWith('data:image/png;base64,')).toBe(true)
+    expect(scaleImageForRendering(art, 40, 40, 'crisp-edges')).not.toBe(art)
+    expect(
+      scaleImageForRendering('https://example/x.png', 40, 40, 'pixelated')
+    ).toBe('https://example/x.png')
+    const pixelatedHalf = scaleImageForRendering(art, 5, 5, 'pixelated')
+    const crispHalf = scaleImageForRendering(art, 5, 5, 'crisp-edges')
+    expect(pixelatedHalf).not.toBe(crispHalf)
+  })
+
+  async function assertNearestRaster(
+    imageRendering: 'pixelated' | 'crisp-edges'
+  ) {
+    const art = pixelArtDataUri()
+    const svg = await satori(
+      <img
+        src={art}
+        width={40}
+        height={40}
+        style={{ imageRendering, width: 40, height: 40 }}
+      />,
+      { width: 40, height: 40, fonts }
+    )
+    const png = await toImage(svg, 40)
+    const Sharp = (await import('sharp')).default
+    const { data, info } = await Sharp(png)
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    const at = (x: number, y: number) => {
+      const i = (y * info.width + x) * info.channels
+      return [data[i], data[i + 1], data[i + 2]]
+    }
+    const a = at(5, 5)
+    const b = at(10, 10)
+    const c = at(30, 5)
+    expect(Math.abs(a[0] - b[0])).toBeLessThan(8)
+    expect(a[0]).toBeGreaterThan(200)
+    expect(c[1]).toBeGreaterThan(200)
+    expect(a[0] - c[0]).toBeGreaterThan(100)
+  }
+
+  it('css-images-3: PNG raster of pixelated is nearest-neighbor', async () => {
+    await assertNearestRaster('pixelated')
+  })
+
+  it('css-images-3: PNG raster of crisp-edges is nearest-neighbor', async () => {
+    await assertNearestRaster('crisp-edges')
+  })
+
+  it('emits image-rendering on scaled images', async () => {
+    const svg = await satori(
+      <img
+        src={PNG_SAMPLE}
+        width={80}
+        height={60}
+        style={{ imageRendering: 'pixelated' }}
+      />,
+      { width: 80, height: 60, fonts }
+    )
+    expect(svg).toContain('image-rendering="pixelated"')
+  })
+
+  it('inherits image-rendering onto a child image', async () => {
+    const svg = await satori(
+      <div style={{ display: 'flex', imageRendering: 'crisp-edges' }}>
+        <img src={PNG_SAMPLE} width={40} height={30} />
+      </div>,
+      { width: 80, height: 60, fonts }
+    )
+    expect(svg).toContain('image-rendering="crisp-edges"')
+  })
+
+  it('puts image-rendering on a CSS gradient box', async () => {
+    const svg = await satori(
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          imageRendering: 'pixelated',
+          backgroundImage: 'linear-gradient(red, blue)',
+        }}
+      />,
+      { width: 80, height: 40, fonts }
+    )
+    expect(svg).toContain('image-rendering="pixelated"')
+  })
+
+  it('maps optimizeQuality to smooth', async () => {
+    const svg = await satori(
+      <img
+        src={PNG_SAMPLE}
+        width={80}
+        height={60}
+        style={{ imageRendering: 'optimizeQuality' }}
+      />,
+      { width: 80, height: 60, fonts }
+    )
+    expect(svg).toContain('image-rendering="optimizeQuality"')
   })
 })

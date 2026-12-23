@@ -9,7 +9,7 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, renameSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -70,6 +70,8 @@ const wasmOpt = join(
   'bin',
   'wasm-opt'
 )
+const out = join(root, 'layout.wasm')
+const tmp = join(root, 'layout.wasm.tmp')
 execFileSync(
   process.execPath,
   [
@@ -80,8 +82,9 @@ execFileSync(
     '--strip-producers',
     '--strip-target-features',
     '-o',
-    join(root, 'layout.wasm'),
+    tmp,
   ],
   { cwd: root, stdio: 'inherit' }
 )
-rmSync(join(pkg, 'layout_bg.wasm'))
+renameSync(tmp, out)
+copyFileSync(out, join(pkg, 'layout_bg.wasm'))

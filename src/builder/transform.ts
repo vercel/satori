@@ -421,6 +421,50 @@ function toSVGMatrix(m: Mat4) {
     .join(',')})`
 }
 
+export type Affine2 = [number, number, number, number, number, number]
+
+/**
+ * SVG `matrix(a,b,c,d,e,f)` of a 4×4 mapping at `(x, y)`.
+ * The origin maps with the same divide-by-w as `projectPlane`.
+ */
+function affineAt(m: Mat4, x: number, y: number): Affine2 | undefined {
+  const hw = w(m, x, y)
+  if (Math.abs(hw) < 1e-8) return
+  const xs = (m[0] * x + m[4] * y + m[12]) / hw
+  const ys = (m[1] * x + m[5] * y + m[13]) / hw
+  const a = (m[0] - xs * m[3]) / hw
+  const c = (m[4] - xs * m[7]) / hw
+  const b = (m[1] - ys * m[3]) / hw
+  const d = (m[5] - ys * m[7]) / hw
+  return [a, b, c, d, xs - a * x - c * y, ys - b * x - d * y]
+}
+
+/**
+ * 2D affine for the PDF text overlay at a glyph origin.
+ * Ponytail: one `Tm` per run, so a perspective line stays a parallelogram.
+ */
+export function overlayAffine(
+  transforms: unknown,
+  x: number,
+  y: number
+): Affine2 | undefined {
+  const state = (transforms as { __state?: TransformState })?.__state
+  if (!state) return
+  const six = affineAt(state.projection ?? state.world, x, y)
+  if (
+    !six ||
+    (six[0] === 1 &&
+      six[1] === 0 &&
+      six[2] === 0 &&
+      six[3] === 1 &&
+      six[4] === 0 &&
+      six[5] === 0)
+  ) {
+    return
+  }
+  return six
+}
+
 /**
  * The SVG transform for the shapes of an element, from the transform state
  * attached to its (possibly inherited) transform list after layout.

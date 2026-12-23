@@ -360,4 +360,21 @@ describe('Overflow', () => {
     )
     expect(await toImage(svg, 200)).toMatchImageSnapshot()
   })
+
+  it('should clip with overflow: clip (css-overflow-3)', async () => {
+    const svg = await satori(
+      <div
+        style={{
+          width: 20,
+          height: 20,
+          backgroundColor: 'white',
+          overflow: 'clip',
+        }}
+      >
+        Hello
+      </div>,
+      { width: 80, height: 80, fonts }
+    )
+    expect(svg).toContain('clipPath')
+  })
 })

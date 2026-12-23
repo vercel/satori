@@ -148,6 +148,12 @@ export const inflightRequests = new Map<string, Promise<ResolvedImageData>>()
 
 const ALLOWED_IMAGE_TYPES = [PNG, APNG, JPEG, GIF, SVG, WEBP]
 
+/** RFC 2045: type/subtype, then optional parameters such as charset. */
+function mediaType(header: string | null | undefined) {
+  if (!header) return ''
+  return header.split(';', 1)[0].trim().toLowerCase()
+}
+
 // Pre-compiled regex patterns for SVG parsing
 const SVG_ATTRS_REGEX = /<svg[^>]*>/i
 const VIEWBOX_REGEX = /viewBox=['"]([^'"]+)['"]/
@@ -171,6 +177,10 @@ export function hasIntrinsicSize(src: string) {
   }
   const tag = data.match(SVG_ATTRS_REGEX)?.[0]
   return !tag || WIDTH_REGEX.test(tag) || HEIGHT_REGEX.test(tag)
+}
+
+function utf8ToBase64(text: string) {
+  return arrayBufferToBase64(new TextEncoder().encode(text))
 }
 
 export function arrayBufferToBase64(buffer: ArrayBuffer | Uint8Array) {
@@ -248,6 +258,12 @@ function arrayBufferToDataUri(data: ArrayBuffer, responseType?: string) {
     case WEBP:
       imageSize = parseWebP(data)
       break
+    case SVG:
+      imageSize = parseSvgImageSize(
+        '',
+        new TextDecoder().decode(new Uint8Array(data))
+      )
+      break
   }
 
   if (!ALLOWED_IMAGE_TYPES.includes(imageType)) {
@@ -315,7 +331,7 @@ export async function resolveImageData(
       const base64Src =
         encodingType === 'base64'
           ? src
-          : `data:image/svg+xml;base64,${btoa(utf8Src)}`
+          : `data:image/svg+xml;base64,${utf8ToBase64(utf8Src)}`
       let imageSize = parseSvgImageSize(src, utf8Src)
       cache.set(src, [base64Src, ...imageSize])
       return [base64Src, ...imageSize]
@@ -371,6 +387,7 @@ export async function resolveImageData(
     .then((res): Promise<string | ArrayBuffer> => {
       const type = res.headers.get('content-type')
       responseType = type
+      const mime = mediaType(type)
 
       if (res.ok === false) {
         throw new Error(
@@ -381,7 +398,7 @@ export async function resolveImageData(
       }
 
       // Handle SVG specially
-      if (type === 'image/svg+xml' || type === 'application/svg+xml') {
+      if (mime === 'image/svg+xml' || mime === 'application/svg+xml') {
         return res.text()
       }
 
@@ -390,7 +407,7 @@ export async function resolveImageData(
     .then((data) => {
       if (typeof data === 'string') {
         try {
-          const newSrc = `data:image/svg+xml;base64,${btoa(data)}`
+          const newSrc = `data:image/svg+xml;base64,${utf8ToBase64(data)}`
           // Parse the SVG image size
           const imageSize = parseSvgImageSize(url, data)
           return [newSrc, ...imageSize] as ResolvedImageData
@@ -451,6 +468,9 @@ function detectContentType(buffer: Uint8Array) {
     return WEBP
   }
   if ([0x3c, 0x3f, 0x78, 0x6d, 0x6c].every((b, i) => buffer[i] === b)) {
+    return SVG
+  }
+  if ([0x3c, 0x73, 0x76, 0x67].every((b, i) => buffer[i] === b)) {
     return SVG
   }
   if (

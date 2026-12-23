@@ -2,6 +2,7 @@ import { it, describe, expect } from 'vitest'
 
 import { initFonts, toImage } from './utils.js'
 import satori from '../src/index.js'
+import { lastLayoutRoot } from '../src/satori.js'
 
 describe('Padding', () => {
   let fonts
@@ -53,6 +54,25 @@ describe('Padding', () => {
       { width: 100, height: 100, fonts }
     )
     expect(await toImage(svg, 100)).toMatchImageSnapshot()
+  })
+
+  it('treats unitless padding shorthand as px', async () => {
+    await satori(
+      <div
+        style={{
+          display: 'flex',
+          width: 100,
+          height: 20,
+          padding: '0 40',
+        }}
+      />,
+      { width: 100, height: 20, fonts }
+    )
+    const box = lastLayoutRoot!.children[0].layout
+    expect(box.padding.left).toBe(40)
+    expect(box.padding.right).toBe(40)
+    expect(box.padding.top).toBe(0)
+    expect(box.padding.bottom).toBe(0)
   })
 
   it('should render element with padding shorthand (3 values)', async () => {

@@ -159,7 +159,7 @@ export function lengthToNumber(
     case 'svb':
     case 'lvb':
     case 'dvb':
-      return ~~((value * viewportHeight) / 100)
+      return (value * viewportHeight) / 100
     case 'vmin':
     case 'cqmin':
     case 'svmin':

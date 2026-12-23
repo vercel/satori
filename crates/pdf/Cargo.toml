@@ -1,0 +1,14 @@
+[package]
+name = "satori-pdf"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "PDF writer helpers for Satori (tagged PDF, encryption)."
+license = "MPL-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = { version = "=0.2.130", default-features = false, features = ["std"] }
+md-5 = { version = "0.10", default-features = false }
