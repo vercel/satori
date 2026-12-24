@@ -502,6 +502,9 @@ export class Paragraph {
 
     // Spaces are collapsed across inline boxes, and removed at the start.
     let afterCollapsibleSpace = true
+    // The text before each run, so that `capitalize` can tell whether a
+    // run continues a word from the previous inline element.
+    let precedingText = ''
     this.items.forEach((item, index) => {
       if (item.kind === 'text') {
         const { style, locale } = item.run
@@ -510,8 +513,10 @@ export class Paragraph {
         let text = processTextTransform(
           item.run.content,
           style.textTransform as string,
-          locale
+          locale,
+          precedingText
         )
+        precedingText += text
         if (!PRESERVED_LINE_BREAKS.includes(whiteSpace)) {
           text = text.replace(/\n/g, ' ')
         }
@@ -530,11 +535,13 @@ export class Paragraph {
         content += OBJECT_REPLACEMENT
         owners.push(index)
         afterCollapsibleSpace = false
+        precedingText += OBJECT_REPLACEMENT
       } else if (item.kind === 'break') {
         removeTrailingSpace()
         content += '\n'
         owners.push(index)
         afterCollapsibleSpace = true
+        precedingText += '\n'
       } else {
         const offset = content.length
         markers.set(offset, [...(markers.get(offset) || []), index])
