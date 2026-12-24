@@ -173,7 +173,8 @@ const mapCharacters = (content: string, map: (char: string) => string) =>
 export function processTextTransform(
   content: string,
   textTransform: string,
-  locale?: Locale
+  locale?: Locale,
+  precedingText = ''
 ): string {
   const keywords = new Set(
     typeof textTransform === 'string' ? textTransform.split(/\s+/) : []
@@ -183,9 +184,34 @@ export function processTextTransform(
   } else if (keywords.has('lowercase')) {
     content = content.toLocaleLowerCase(locale)
   } else if (keywords.has('capitalize')) {
+    // A word can be split across inline elements, e.g. `hel` and `lo` in
+    // adjacent spans. Only the first run holds the start of the word, so
+    // the first word of a run that continues the preceding text is left
+    // as it is. The tail of the preceding text after its last space is
+    // enough to tell whether a word spans the boundary.
+    const tail = precedingText.slice(
+      Math.max(
+        precedingText.lastIndexOf(' '),
+        precedingText.lastIndexOf('\t'),
+        precedingText.lastIndexOf('\n'),
+        precedingText.lastIndexOf('\r')
+      ) + 1
+    )
+    let continuesWord = false
+    if (tail) {
+      let offset = 0
+      for (const word of segment(tail + content, 'word', locale)) {
+        if (offset < tail.length && tail.length < offset + word.length) {
+          continuesWord = true
+          break
+        }
+        offset += word.length
+      }
+    }
     content = segment(content, 'word', locale)
       // For each word...
-      .map((word) => {
+      .map((word, wordIndex) => {
+        if (wordIndex === 0 && continuesWord) return word
         // ...split into graphemes...
         return segment(word, 'grapheme', locale)
           .map((grapheme, index) => {

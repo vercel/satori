@@ -40,6 +40,46 @@ describe('textTransform', () => {
     ).toBe('ＡＢＣ　あ')
   })
 
+  it('should not capitalize the middle of a word split across inline elements', async () => {
+    // The second span continues the word, so its first letter stays
+    // lowercase, while the next word is still capitalized.
+    expect(
+      processTextTransform('lo world', 'capitalize', undefined, 'hel')
+    ).toBe('lo World')
+    expect(processTextTransform('spaper', 'capitalize', undefined, 'new')).toBe(
+      'spaper'
+    )
+    // A split after whitespace starts a new word.
+    expect(
+      processTextTransform('world', 'capitalize', undefined, 'hello ')
+    ).toBe('World')
+
+    for (const [element, expected] of [
+      [
+        <div style={{ display: 'block', textTransform: 'capitalize' }}>
+          <span>hel</span>
+          <span>lo world</span>
+        </div>,
+        'HelloWorld',
+      ],
+      [
+        <div style={{ display: 'block', textTransform: 'capitalize' }}>
+          <span>hello </span>
+          <span>world</span>
+        </div>,
+        'HelloWorld',
+      ],
+    ] as const) {
+      const svg = await satori(element, {
+        width: 200,
+        height: 50,
+        fonts,
+        embedFont: false,
+      })
+      expect(svg.replace(/<[^>]*>/g, '')).toContain(expected)
+    }
+  })
+
   it('should transform text with and without inline elements', async () => {
     for (const element of [
       <div style={{ textTransform: 'full-width' }}>ab 12</div>,
