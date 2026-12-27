@@ -165,6 +165,63 @@ const mapCharacters = (content: string, map: (char: string) => string) =>
   Array.from(content, map).join('')
 
 /**
+ * How much of the text before a run `capitalize` looks at. Whether a word
+ * spans the boundary between runs only depends on the characters next to
+ * it: at most a mid-letter or mid-number character and the character
+ * before it, ignoring combining marks and format characters in between.
+ * Keeping a bounded context, rather than all the preceding text, keeps
+ * a paragraph of many inline elements from being rescanned for each run.
+ */
+const PRECEDING_CONTEXT_LENGTH = 16
+
+/** Characters that word segmentation ignores next to a boundary. */
+const IGNORABLE = /[\p{M}\p{Cf}\p{Emoji_Modifier}]/u
+
+/**
+ * The context before the next run, given the context before `text` and
+ * the text of a run. Only the tail after the last space can hold the
+ * start of a word that the next run continues.
+ */
+export function updatePrecedingContext(context: string, text: string): string {
+  const tailStart =
+    Math.max(
+      text.lastIndexOf(' '),
+      text.lastIndexOf('\t'),
+      text.lastIndexOf('\n'),
+      text.lastIndexOf('\r')
+    ) + 1
+  const tail = tailStart ? text.slice(tailStart) : context + text
+  if (tail.length <= PRECEDING_CONTEXT_LENGTH) return tail
+
+  let start = tail.length - PRECEDING_CONTEXT_LENGTH
+  // Don't split a surrogate pair.
+  const first = tail.charCodeAt(start)
+  if (first >= 0xdc00 && first <= 0xdfff) start++
+  const suffix = tail.slice(start)
+
+  // If the suffix holds fewer than two characters that segmentation
+  // looks at, e.g. it is all combining marks after `don'`, keep the
+  // characters before it that a boundary decision needs as well.
+  let significant = 0
+  for (const char of suffix) {
+    if (!IGNORABLE.test(char)) significant++
+  }
+  let prefix = ''
+  for (let i = start; significant < 2 && i > 0; ) {
+    let charStart = i - 1
+    const code = tail.charCodeAt(charStart)
+    if (code >= 0xdc00 && code <= 0xdfff && charStart > 0) charStart--
+    const char = tail.slice(charStart, i)
+    if (!IGNORABLE.test(char)) {
+      prefix = char + prefix
+      significant++
+    }
+    i = charStart
+  }
+  return prefix + suffix
+}
+
+/**
  * Transforms the case of the text, then puts it in full-width forms, then
  * makes small kana full-size, by the keywords of `textTransform`.
  *
@@ -174,7 +231,7 @@ export function processTextTransform(
   content: string,
   textTransform: string,
   locale?: Locale,
-  precedingText = ''
+  precedingContext = ''
 ): string {
   const keywords = new Set(
     typeof textTransform === 'string' ? textTransform.split(/\s+/) : []
@@ -187,21 +244,15 @@ export function processTextTransform(
     // A word can be split across inline elements, e.g. `hel` and `lo` in
     // adjacent spans. Only the first run holds the start of the word, so
     // the first word of a run that continues the preceding text is left
-    // as it is. The tail of the preceding text after its last space is
-    // enough to tell whether a word spans the boundary.
-    const tail = precedingText.slice(
-      Math.max(
-        precedingText.lastIndexOf(' '),
-        precedingText.lastIndexOf('\t'),
-        precedingText.lastIndexOf('\n'),
-        precedingText.lastIndexOf('\r')
-      ) + 1
-    )
+    // as it is. The bounded context before the run, and the start of the
+    // run, are enough to tell whether a word spans the boundary.
     let continuesWord = false
-    if (tail) {
+    if (precedingContext) {
       let offset = 0
-      for (const word of segment(tail + content, 'word', locale)) {
-        if (offset < tail.length && tail.length < offset + word.length) {
+      const boundary = precedingContext.length
+      const start = content.slice(0, PRECEDING_CONTEXT_LENGTH)
+      for (const word of segment(precedingContext + start, 'word', locale)) {
+        if (offset < boundary && boundary < offset + word.length) {
           continuesWord = true
           break
         }

@@ -2,7 +2,10 @@ import { it, describe, expect } from 'vitest'
 
 import { initFonts } from './utils.js'
 import satori from '../src/index.js'
-import { processTextTransform } from '../src/text/processor.js'
+import {
+  processTextTransform,
+  updatePrecedingContext,
+} from '../src/text/processor.js'
 
 describe('textTransform', () => {
   let fonts
@@ -53,6 +56,24 @@ describe('textTransform', () => {
     expect(
       processTextTransform('world', 'capitalize', undefined, 'hello ')
     ).toBe('World')
+
+    // Only a bounded context before a run is kept, however long the
+    // preceding word is, and it still tells a continued word from a
+    // new one, including across an apostrophe and combining marks.
+    const longContext = updatePrecedingContext('', 'a'.repeat(1000) + 'hel')
+    expect(longContext.length).toBeLessThanOrEqual(18)
+    expect(
+      processTextTransform('lo world', 'capitalize', undefined, longContext)
+    ).toBe('lo World')
+    expect(updatePrecedingContext(longContext, 'lo world ')).toBe('')
+    expect(
+      processTextTransform(
+        't stop',
+        'capitalize',
+        undefined,
+        updatePrecedingContext('', "don'" + '\u0301'.repeat(100))
+      )
+    ).toBe('t Stop')
 
     for (const [element, expected] of [
       [

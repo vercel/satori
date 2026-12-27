@@ -50,6 +50,7 @@ import {
   preprocess,
   processTextTransform,
   resolveTextAlign,
+  updatePrecedingContext,
 } from './processor.js'
 import { getFontFeatureSettings } from './font-features.js'
 import { getLineScales, parseTextFit, type FitLine } from './fit.js'
@@ -502,9 +503,10 @@ export class Paragraph {
 
     // Spaces are collapsed across inline boxes, and removed at the start.
     let afterCollapsibleSpace = true
-    // The text before each run, so that `capitalize` can tell whether a
-    // run continues a word from the previous inline element.
-    let precedingText = ''
+    // The bounded context before each run, so that `capitalize` can tell
+    // whether a run continues a word from the previous inline element
+    // without rescanning all the preceding text for every run.
+    let precedingContext = ''
     this.items.forEach((item, index) => {
       if (item.kind === 'text') {
         const { style, locale } = item.run
@@ -514,9 +516,9 @@ export class Paragraph {
           item.run.content,
           style.textTransform as string,
           locale,
-          precedingText
+          precedingContext
         )
-        precedingText += text
+        precedingContext = updatePrecedingContext(precedingContext, text)
         if (!PRESERVED_LINE_BREAKS.includes(whiteSpace)) {
           text = text.replace(/\n/g, ' ')
         }
@@ -535,13 +537,16 @@ export class Paragraph {
         content += OBJECT_REPLACEMENT
         owners.push(index)
         afterCollapsibleSpace = false
-        precedingText += OBJECT_REPLACEMENT
+        precedingContext = updatePrecedingContext(
+          precedingContext,
+          OBJECT_REPLACEMENT
+        )
       } else if (item.kind === 'break') {
         removeTrailingSpace()
         content += '\n'
         owners.push(index)
         afterCollapsibleSpace = true
-        precedingText += '\n'
+        precedingContext = updatePrecedingContext(precedingContext, '\n')
       } else {
         const offset = content.length
         markers.set(offset, [...(markers.get(offset) || []), index])
