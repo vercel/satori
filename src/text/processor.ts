@@ -178,18 +178,22 @@ const PRECEDING_CONTEXT_LENGTH = 16
 const IGNORABLE = /[\p{M}\p{Cf}\p{Emoji_Modifier}]/u
 
 /**
+ * Unicode whitespace, which separates words for `capitalize` even where
+ * word segmentation does not break, as with a narrow no-break space
+ * between letters.
+ */
+const WHITE_SPACE = /\p{White_Space}/gu
+
+/**
  * The context before the next run, given the context before `text` and
- * the text of a run. Only the tail after the last space can hold the
- * start of a word that the next run continues.
+ * the text of a run. Only the tail after the last whitespace can hold
+ * the start of a word that the next run continues.
  */
 export function updatePrecedingContext(context: string, text: string): string {
-  const tailStart =
-    Math.max(
-      text.lastIndexOf(' '),
-      text.lastIndexOf('\t'),
-      text.lastIndexOf('\n'),
-      text.lastIndexOf('\r')
-    ) + 1
+  let tailStart = 0
+  for (const match of text.matchAll(WHITE_SPACE)) {
+    tailStart = match.index + match[0].length
+  }
   const tail = tailStart ? text.slice(tailStart) : context + text
   if (tail.length <= PRECEDING_CONTEXT_LENGTH) return tail
 

@@ -66,6 +66,36 @@ describe('textTransform', () => {
       processTextTransform('lo world', 'capitalize', undefined, longContext)
     ).toBe('lo World')
     expect(updatePrecedingContext(longContext, 'lo world ')).toBe('')
+    // No-break spaces separate words too, including the narrow one,
+    // which word segmentation does not break between letters.
+    for (const separator of ['\u00a0', '\u202f']) {
+      expect(updatePrecedingContext('', `hello${separator}`)).toBe('')
+      expect(
+        processTextTransform(
+          'world',
+          'capitalize',
+          undefined,
+          updatePrecedingContext('', `hello${separator}`)
+        )
+      ).toBe('World')
+      expect(updatePrecedingContext('', `hello${separator}wor`)).toBe('wor')
+      expect(
+        processTextTransform(
+          'ld',
+          'capitalize',
+          undefined,
+          updatePrecedingContext('', `hello${separator}wor`)
+        )
+      ).toBe('ld')
+      expect(
+        processTextTransform(
+          'lo world',
+          'capitalize',
+          undefined,
+          updatePrecedingContext('', 'a'.repeat(1000) + separator + 'hel')
+        )
+      ).toBe('lo World')
+    }
     expect(
       processTextTransform(
         't stop',
