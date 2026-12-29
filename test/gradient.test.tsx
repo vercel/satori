@@ -24,7 +24,30 @@ describe('Gradient', () => {
           fonts,
         }
       )
+      expect(svg).not.toContain('<pattern')
+      const id = svg.match(/<linearGradient id="([^"]+)"/)?.[1]
+      expect(svg).toContain(`fill="url(#${id})"`)
       expect(await toImage(svg, 100)).toMatchImageSnapshot()
+    })
+
+    it('keeps the pattern for a shifted or tiled gradient', async () => {
+      for (const style of [
+        { backgroundPosition: '10px 0' },
+        { backgroundSize: '50px 50px' },
+      ]) {
+        const svg = await satori(
+          <div
+            style={{
+              ...style,
+              width: 100,
+              height: 100,
+              backgroundImage: 'linear-gradient(to right, red, blue)',
+            }}
+          />,
+          { width: 100, height: 100, fonts }
+        )
+        expect(svg).toContain('<pattern')
+      }
     })
 
     it('should support repeating linear-gradient', async () => {
