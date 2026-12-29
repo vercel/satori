@@ -13,7 +13,7 @@
     "node": ">=20.9.0"
   },
   "dependencies": {
-    "@babel/runtime": "^7.19.0",
+    "@babel/runtime": "^7.29.17",
     "@resvg/resvg-js": "^2.6.2",
     "@resvg/resvg-wasm": "^2.3.1",
     "@sugar-high/react": "^2.4.0",
@@ -22,7 +22,7 @@
     "fflate": "^0.8.3",
     "gl": "github:encharm/headless-gl#8c5723171c7081fffb3ef4cea3b05f9220d55ed0",
     "js-base64": "^3.9.3",
-    "next": "^16.3.1",
+    "next": "^16.5.1",
     "parse5": "^8.0.1",
     "pdfkit": "^0.13.0",
     "react": "^19.2.8",
