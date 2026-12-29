@@ -1,0 +1,23 @@
+--- a/src/compute/block.rs
++++ b/src/compute/block.rs
+@@ -161,6 +161,11 @@
+         self.content_box_insets = self.insets + content_box_x_insets;
+     }
+ 
++    /// The floats that intersect the content box of the block, see [`FloatContext::exclusions`]
++    pub fn float_exclusions(&self) -> Vec<[f32; 4]> {
++        self.bfc.float_context.exclusions(self.y_offset, self.content_box_insets)
++    }
++
+     /// Whether the float context contains any floats
+     #[inline(always)]
+     pub fn has_floats(&self) -> bool {
+@@ -1223,6 +1228,8 @@
+             })
+             .map_height(|height| height.or(keyword_height))
+             .maybe_clamp(item.min_size, item.max_size)
++            // A box is never smaller than its padding and border
++            .maybe_max(item.padding_border_sum)
+     }
+ }
+ 

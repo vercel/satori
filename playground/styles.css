@@ -843,6 +843,29 @@ input[type='number'].input::-webkit-outer-spin-button {
   word-break: break-word;
 }
 
+/* Hidden unless this browser has no Grid Lanes (Chromium HTML mode). */
+.grid-lanes-browser-note {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 12px;
+  left: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff7ed;
+  box-shadow: 0 0 0 1px #fdba74, var(--shadow-sm);
+  color: #9a3412;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+@supports not (display: grid-lanes) {
+  .grid-lanes-browser-note {
+    display: block;
+  }
+}
+
 .statusbar {
   display: flex;
   justify-content: space-between;

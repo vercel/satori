@@ -10,7 +10,7 @@ import {
   hasDangerouslySetInnerHTMLProp,
   snapToDevicePixels,
 } from './utils.js'
-import { LayoutNode } from './layout-engine/index.js'
+import { LayoutNode, isGridContainer } from './layout-engine/index.js'
 import { getStickyOffset } from './sticky-position.js'
 import {
   getBoxShadowExtent,
@@ -1018,7 +1018,7 @@ export default async function* layout(
       ? 'block'
       : inlineBox || outerDisplay === 'contents'
       ? context.formattingContext
-      : node.style.display === 'grid'
+      : isGridContainer(node.style.display)
       ? 'grid'
       : 'flex'
   const childParent = inlineBox || isContents ? context.inline.container : node
@@ -1431,7 +1431,7 @@ export default async function* layout(
   const paintOrder = iterators.map((_, index) => index)
   if (
     childParent === node &&
-    (node.style.display === 'flex' || node.style.display === 'grid') &&
+    (node.style.display === 'flex' || isGridContainer(node.style.display)) &&
     childOrders.some(Boolean)
   ) {
     paintOrder.sort((a, b) => childOrders[a] - childOrders[b])

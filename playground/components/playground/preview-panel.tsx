@@ -48,7 +48,7 @@ interface PreviewPanelProps {
   renderType: RenderType
   onSettings: (settings: Partial<Settings>) => void
   onRenderType: (type: RenderType) => void
-  live?: { element?: React.ComponentType; error?: string }
+  live?: { element?: React.ComponentType; error?: string; code?: string }
 }
 
 function PreviewPanel({
@@ -170,6 +170,7 @@ function PreviewPanel({
       : objectURL
   const extension =
     renderType === 'pdf' ? 'pdf' : renderType === 'png' ? 'png' : 'svg'
+  const usesGridLanes = /\bgrid-lanes\b/.test(live?.code ?? '')
 
   return (
     <div className='panel preview-panel'>
@@ -245,9 +246,19 @@ function PreviewPanel({
               />
             ) : null
           ) : (
-            <HTMLPreview element={live?.element} style={scaled} />
+            <HTMLPreview
+              element={live?.element}
+              style={scaled}
+              usesGridLanes={usesGridLanes}
+            />
           )}
         </div>
+        {usesGridLanes ? (
+          <p className='grid-lanes-browser-note' role='status'>
+            Grid Lanes is not supported by this browser. HTML mode may differ
+            from Satori.
+          </p>
+        ) : null}
         {shownError ? (
           <div className='error' role='alert'>
             <pre>{shownError}</pre>
@@ -366,9 +377,11 @@ function clampSize(value: string) {
 function HTMLPreview({
   element: Element,
   style,
+  usesGridLanes,
 }: {
   element?: React.ComponentType
   style: React.CSSProperties
+  usesGridLanes: boolean
 }) {
   const [body, setBody] = useState<HTMLElement>()
   const ref = useCallback((node: HTMLIFrameElement | null) => {
@@ -406,6 +419,10 @@ function HTMLPreview({
     setBody(doc.body)
   }, [])
 
+  useEffect(() => {
+    body?.classList.toggle('satori-uses-grid-lanes', usesGridLanes)
+  }, [body, usesGridLanes])
+
   return (
     <iframe key='html' title='HTML' ref={ref} style={style}>
       {body
@@ -417,9 +434,17 @@ function HTMLPreview({
 @font-face{font-family:Geist;font-weight:400;src:url('/geist-400-normal.ttf') format('truetype')}
 @font-face{font-family:Geist;font-weight:700;src:url('/geist-700-normal.ttf') format('truetype')}
 @font-face{font-family:'Geist Mono';font-weight:400;src:url('/geist-mono-400-normal.ttf') format('truetype')}
-html,body{height:100%;margin:0}:where([data-tw]){box-sizing:border-box;border-width:0;border-style:solid}body{tab-size:8;font-family:Geist,sans-serif;overflow:hidden;background:#fff}`,
+html,body{height:100%;margin:0}:where([data-tw]){box-sizing:border-box;border-width:0;border-style:solid}body{tab-size:8;font-family:Geist,sans-serif;overflow:hidden;background:#fff;position:relative}
+.satori-grid-lanes-html-note{display:none;position:absolute;z-index:10;left:8px;right:8px;top:8px;padding:8px 12px;border-radius:8px;background:#fff7ed;color:#9a3412;font:13px/1.4 Geist,sans-serif;border:1px solid #fdba74}
+@supports not (display: grid-lanes) {
+  body.satori-uses-grid-lanes .satori-grid-lanes-html-note{display:block}
+}`,
                 }}
               />
+              <div className='satori-grid-lanes-html-note'>
+                Grid Lanes is not supported by this browser. HTML mode may
+                differ from Satori.
+              </div>
               {Element ? <Element /> : null}
             </>,
             body

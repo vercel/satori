@@ -393,6 +393,7 @@ const MARKER_CONTAINERS = new Set([
   'flow-root',
   'flex',
   'grid',
+  'grid-lanes',
 ])
 
 /**
