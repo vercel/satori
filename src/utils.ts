@@ -234,6 +234,10 @@ export const wordSeparators = [
   0x0020, 0x00a0, 0x1361, 0x10100, 0x10101, 0x1039, 0x1091, 0xa,
 ].map((point) => String.fromCodePoint(point))
 
+export function endsWithWordSeparator(text: string): boolean {
+  return wordSeparators.some((separator) => text.endsWith(separator))
+}
+
 const segmenters = new Map<string, Intl.Segmenter>()
 
 function getSegmenter(granularity: 'word' | 'grapheme', locale?: string) {

@@ -8,6 +8,7 @@ import {
   segment,
   splitImages,
   wordSeparators,
+  endsWithWordSeparator,
   buildXMLString,
   isUndefined,
   lengthToNumber,
@@ -326,6 +327,7 @@ export default async function* buildTextNodes(
     // @TODO: Support different writing modes.
     let i = 0
     let prevLineEndingSpacesWidth = 0
+    let prevEndedWithWordSeparator = false
     while (i < words.length && lines < lineLimit) {
       let word = words[i]
       const forceBreak = requiredBreaks[i]
@@ -395,8 +397,9 @@ export default async function* buildTextNodes(
           currentWidth = 0
           currentLineHeight = 0
           currentBaselineOffset = 0
-          lineSegmentNumber.push(1)
+          lineSegmentNumber.push(0)
           lineIndex = -1
+          prevEndedWithWordSeparator = false
         }
         prevLineEndingSpacesWidth = lineEndingSpacesWidth
         continue
@@ -423,7 +426,7 @@ export default async function* buildTextNodes(
           ? roundToLayout(engine.baseline(word), layoutScale)
           : 0
         lineSegmentNumber.push(1)
-        lineIndex = -1
+        lineIndex = allowedToJustify ? 0 : -1
 
         // If it's naturally broken, we update the max width.
         // Since if there are multiple lines, the width should fit the
@@ -443,13 +446,15 @@ export default async function* buildTextNodes(
             layoutScale
           )
         }
-        if (allowedToJustify) {
+        // Only start a new justification segment after a word separator so
+        // words split at hyphens/slashes stay joined on the same line.
+        if (
+          allowedToJustify &&
+          (lineIndex === -1 || prevEndedWithWordSeparator)
+        ) {
           lineSegmentNumber[lineSegmentNumber.length - 1]++
+          lineIndex++
         }
-      }
-
-      if (allowedToJustify) {
-        lineIndex++
       }
 
       maxWidth = Math.max(maxWidth, currentWidth + lineIndent())
@@ -510,6 +515,7 @@ export default async function* buildTextNodes(
 
       i++
       prevLineEndingSpacesWidth = lineEndingSpacesWidth
+      prevEndedWithWordSeparator = w !== 0 && endsWithWordSeparator(word)
     }
 
     if (currentWidth) {
@@ -1263,6 +1269,7 @@ export default async function* buildTextNodes(
         nextLayout &&
         !nextLayout.isImage &&
         topOffset === nextLayout.y &&
+        layout.lineIndex === nextLayout.lineIndex &&
         !isLastDisplayedBeforeEllipsis &&
         // Text is only shaped together in one direction, and not with pieces
         // hidden by the ellipsis.
