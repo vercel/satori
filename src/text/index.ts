@@ -8,7 +8,7 @@ import {
   segment,
   splitImages,
   wordSeparators,
-  endsWithWordSeparator,
+  canJustifyBetween,
   buildXMLString,
   isUndefined,
   lengthToNumber,
@@ -327,7 +327,7 @@ export default async function* buildTextNodes(
     // @TODO: Support different writing modes.
     let i = 0
     let prevLineEndingSpacesWidth = 0
-    let prevEndedWithWordSeparator = false
+    let prevWord = ''
     while (i < words.length && lines < lineLimit) {
       let word = words[i]
       const forceBreak = requiredBreaks[i]
@@ -399,7 +399,7 @@ export default async function* buildTextNodes(
           currentBaselineOffset = 0
           lineSegmentNumber.push(0)
           lineIndex = -1
-          prevEndedWithWordSeparator = false
+          prevWord = ''
         }
         prevLineEndingSpacesWidth = lineEndingSpacesWidth
         continue
@@ -446,11 +446,11 @@ export default async function* buildTextNodes(
             layoutScale
           )
         }
-        // Only start a new justification segment after a word separator so
-        // words split at hyphens/slashes stay joined on the same line.
+        // Only start a new justification segment at a word separator or CJK
+        // boundary so words split at hyphens/slashes stay joined on the same line.
         if (
           allowedToJustify &&
-          (lineIndex === -1 || prevEndedWithWordSeparator)
+          (lineIndex === -1 || canJustifyBetween(prevWord, word))
         ) {
           lineSegmentNumber[lineSegmentNumber.length - 1]++
           lineIndex++
@@ -515,7 +515,7 @@ export default async function* buildTextNodes(
 
       i++
       prevLineEndingSpacesWidth = lineEndingSpacesWidth
-      prevEndedWithWordSeparator = w !== 0 && endsWithWordSeparator(word)
+      prevWord = w !== 0 ? word : ''
     }
 
     if (currentWidth) {

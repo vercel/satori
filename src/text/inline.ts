@@ -19,7 +19,7 @@ import type { Locale } from '../language.js'
 import { LayoutNode, type FloatExclusion } from '../layout-engine/index.js'
 import {
   buildXMLString,
-  endsWithWordSeparator,
+  canJustifyBetween,
   lengthToNumber,
   roundUpToLayout,
   pickBalancedLimit,
@@ -1099,12 +1099,15 @@ export class Paragraph {
           !lines[index + 1].words[0]?.forceBreak &&
           current.words.length > 1
         ) {
-          // Only justify after word separators so words split at hyphens or
-          // slashes stay joined on the same line.
+          // Only justify at word separators or CJK boundaries so words split
+          // at hyphens or slashes stay joined on the same line.
           justifyAfter = current.words.map(
             (word, wordIndex) =>
               wordIndex < current.words.length - 1 &&
-              wordEndsWithWordSeparator(word)
+              canJustifyBetween(
+                lastWordText(word),
+                firstWordText(current.words[wordIndex + 1])
+              )
           )
           const gaps = justifyAfter.filter(Boolean).length
           if (gaps > 0) gap = remaining / gaps
@@ -1727,14 +1730,24 @@ function verticalShift(style: SerializedStyle, parentStyle: SerializedStyle) {
   return 0
 }
 
-/** Whether a word ends with a word separator, where `justify` can expand. */
-function wordEndsWithWordSeparator(word: Word): boolean {
+/** Trailing text of a word, or empty if it ends with an atomic inline. */
+function lastWordText(word: Word): string {
   for (let i = word.segments.length - 1; i >= 0; i--) {
     const { item, text } = word.segments[i]
-    if (item.kind === 'text' && text) return endsWithWordSeparator(text)
-    if (item.kind === 'atomic') return false
+    if (item.kind === 'text' && text) return text
+    if (item.kind === 'atomic') return ''
   }
-  return false
+  return ''
+}
+
+/** Leading text of a word, or empty if it starts with an atomic inline. */
+function firstWordText(word: Word): string {
+  for (let i = 0; i < word.segments.length; i++) {
+    const { item, text } = word.segments[i]
+    if (item.kind === 'text' && text) return text
+    if (item.kind === 'atomic') return ''
+  }
+  return ''
 }
 
 /** Splits a word into its graphemes, keeping the inline box boundaries. */

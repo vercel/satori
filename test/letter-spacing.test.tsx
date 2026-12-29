@@ -666,4 +666,57 @@ describe('Letter Spacing', () => {
       leftPieces.find((p) => p.text === 'PLAN')!.x
     )
   })
+
+  it('should still justify wrapped CJK text without spaces', async () => {
+    const japaneseFont = await readFile(
+      join(process.cwd(), 'test', 'assets', 'こんにちは')
+    )
+    const chineseFont = await readFile(
+      join(process.cwd(), 'test', 'assets', '你好')
+    )
+    const cjkFonts = [
+      ...fonts,
+      { name: 'JP', data: japaneseFont, weight: 400, style: 'normal' },
+      { name: 'ZH', data: chineseFont, weight: 400, style: 'normal' },
+    ]
+
+    const renderCjk = async (
+      children: any,
+      textAlign: 'left' | 'justify',
+      width: number
+    ) => {
+      const svg = await satori(
+        <div
+          style={{
+            display: 'block',
+            width,
+            height: 160,
+            fontSize: 32,
+            textAlign,
+            backgroundColor: '#fff',
+            color: '#000',
+          }}
+        >
+          {children}
+        </div>,
+        { width, height: 160, fonts: cjkFonts }
+      )
+      const rows = measureRenderedRows(svg, width)
+      expect(rows.length).toBeGreaterThan(1)
+      return rows[0]
+    }
+
+    // Plain block text (`src/text/index.ts`) and inline spans (`src/text/inline.ts`).
+    for (const [children, width] of [
+      ['こんにちはこんにちは', 180],
+      [<span>こんにちはこんにちは</span>, 180],
+      ['你好你好你好你好', 150],
+      [<span>你好你好你好你好</span>, 150],
+    ] as const) {
+      const leftLine = await renderCjk(children, 'left', width)
+      const justifyLine = await renderCjk(children, 'justify', width)
+      // Non-final justified CJK line expands closer to the right edge than left-aligned.
+      expect(justifyLine.last!).toBeGreaterThan(leftLine.last! + 10)
+    }
+  })
 })
