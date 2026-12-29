@@ -90,15 +90,19 @@ export default function overflow(
   style: Record<string, string | number>,
   inheritableStyle: Record<string, string | number>
 ) {
+  // Images use the mask themselves. Otherwise only descendants of a box
+  // with hidden overflow or a clip path reference it (see layout()).
+  const hasClipPath = style.clipPath && style.clipPath !== 'none'
+  if (!src && style.overflow !== 'hidden' && !hasClipPath) return ''
+
   let overflowClipPath = ''
-  const clipPath =
-    style.clipPath && style.clipPath !== 'none'
-      ? buildClipPath(
-          { left, top, width, height, path, id, matrix, currentClipPath, src },
-          style as Record<string, number>,
-          inheritableStyle
-        )
-      : ''
+  const clipPath = hasClipPath
+    ? buildClipPath(
+        { left, top, width, height, path, id, matrix, currentClipPath, src },
+        style as Record<string, number>,
+        inheritableStyle
+      )
+    : ''
 
   const region = src
     ? undefined

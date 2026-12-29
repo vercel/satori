@@ -7,6 +7,18 @@ describe('Overflow', () => {
   let fonts
   initFonts((f) => (fonts = f))
 
+  it('only emits an overflow mask for the box that clips its children', async () => {
+    const svg = await satori(
+      <div style={{ overflow: 'hidden', width: 80, height: 80 }}>
+        <div style={{ background: 'red', width: 100, height: 100 }} />
+      </div>,
+      { width: 100, height: 100, fonts }
+    )
+    expect(svg.match(/<mask /g)).toHaveLength(1)
+    const id = svg.match(/<mask id="([^"]+)"/)?.[1]
+    expect(svg).toContain(`mask="url(#${id})"`)
+  })
+
   it('should not show overflowed text', async () => {
     const svg = await satori(
       <div
