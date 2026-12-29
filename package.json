@@ -111,6 +111,14 @@
     "url": "https://github.com/vercel/satori/issues"
   },
   "homepage": "https://github.com/vercel/satori#readme",
+  "peerDependencies": {
+    "@types/react": "*"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^16",
