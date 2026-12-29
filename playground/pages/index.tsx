@@ -23,13 +23,15 @@ import PreviewPanel, {
 } from '../components/playground/preview-panel'
 import ResizeHandle from '../components/playground/resize-handle'
 import {
+  CodeIcon,
   GitHubIcon,
   LogoIcon,
   MenuIcon,
+  SettingsIcon,
   ShareIcon,
 } from '../components/playground/icons'
 
-const MOBILE_WIDTH = 900
+const MOBILE_QUERY = '(max-width: 959px)'
 
 interface Shared {
   code: string
@@ -109,6 +111,7 @@ export default function Playground() {
   })
   const [renderType, setRenderType] = useState<RenderType>('svg')
   const [mobile, setMobile] = useState(false)
+  const [view, setView] = useState<'code' | 'settings'>('code')
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   const example = findExample(activeId) || examples[0]
@@ -148,10 +151,11 @@ export default function Playground() {
   }, [])
 
   useEffect(() => {
-    const update = () => setMobile(window.innerWidth < MOBILE_WIDTH)
+    const query = window.matchMedia(MOBILE_QUERY)
+    const update = () => setMobile(query.matches)
     update()
-    window.addEventListener('resize', update)
-    return () => window.removeEventListener('resize', update)
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
   }, [])
 
   // `/` focuses the search.
@@ -180,6 +184,7 @@ export default function Playground() {
     setActiveId(id)
     setSettings((prev) => ({ ...prev, ...sizeOf(id) }))
     setSidebarOpen(false)
+    setView('code')
     window.history.replaceState(
       null,
       '',
@@ -223,27 +228,43 @@ export default function Playground() {
   )
 
   const editor = (
-    <Panel defaultSize={mobile ? 42 : 46} minSize={20}>
-      <EditorPanel
-        example={example}
-        code={code}
-        version={version}
-        shared={sharedId === example.id && edited.has(example.id)}
-        edited={edited.has(example.id)}
-        onChange={onChange}
-        onReset={onReset}
-      />
-    </Panel>
+    <EditorPanel
+      example={example}
+      code={code}
+      version={version}
+      shared={sharedId === example.id && edited.has(example.id)}
+      edited={edited.has(example.id)}
+      onChange={onChange}
+      onReset={onReset}
+    />
   )
   const preview = (
-    <Panel defaultSize={mobile ? 58 : 54} minSize={20}>
-      <PreviewPanel
-        settings={settings}
-        renderType={renderType}
-        onSettings={onSettings}
-        onRenderType={setRenderType}
-      />
-    </Panel>
+    <PreviewPanel
+      settings={settings}
+      renderType={renderType}
+      onSettings={onSettings}
+      onRenderType={setRenderType}
+      viewSwitch={
+        mobile && (
+          <div className='view-switch' role='group' aria-label='Workspace'>
+            <button
+              type='button'
+              aria-pressed={view === 'code'}
+              onClick={() => setView('code')}
+            >
+              <CodeIcon /> Code
+            </button>
+            <button
+              type='button'
+              aria-pressed={view === 'settings'}
+              onClick={() => setView('settings')}
+            >
+              <SettingsIcon /> Settings
+            </button>
+          </div>
+        )
+      }
+    />
   )
 
   return (
@@ -317,19 +338,26 @@ export default function Playground() {
         />
         <main className='main'>
           <LiveProvider code={code}>
-            {hydrated ? (
-              <PanelGroup
-                key={mobile ? 'vertical' : 'horizontal'}
-                autoSaveId={
-                  mobile ? 'satori-playground-v' : 'satori-playground'
-                }
-                direction={mobile ? 'vertical' : 'horizontal'}
-              >
-                {mobile ? preview : editor}
-                <ResizeHandle />
-                {mobile ? editor : preview}
-              </PanelGroup>
-            ) : null}
+            {hydrated &&
+              (mobile ? (
+                <div className='mobile-workspace' data-view={view}>
+                  {preview}
+                  {editor}
+                </div>
+              ) : (
+                <PanelGroup
+                  autoSaveId='satori-playground'
+                  direction='horizontal'
+                >
+                  <Panel defaultSize={46} minSize={20}>
+                    {editor}
+                  </Panel>
+                  <ResizeHandle />
+                  <Panel defaultSize={54} minSize={20}>
+                    {preview}
+                  </Panel>
+                </PanelGroup>
+              ))}
           </LiveProvider>
         </main>
       </div>

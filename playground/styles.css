@@ -413,6 +413,8 @@ input[type='number'].input::-webkit-outer-spin-button {
   flex-direction: column;
   height: 100%;
   height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
   overflow: hidden;
 }
 
@@ -484,6 +486,7 @@ input[type='number'].input::-webkit-outer-spin-button {
 }
 
 .workspace {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   display: flex;
   flex: 1;
   min-height: 0;
@@ -763,6 +766,7 @@ input[type='number'].input::-webkit-outer-spin-button {
 }
 
 .stage {
+  padding: 24px;
   position: relative;
   display: flex;
   align-items: center;
@@ -938,16 +942,26 @@ input[type='number'].input::-webkit-outer-spin-button {
   box-shadow: var(--shadow-lg) !important;
 }
 
-/* Small screens: the examples become a drawer, panels stack. */
+/* Keep the export actions available even in a narrow preview pane. */
+.preview-panel .panel-head {
+  container-type: inline-size;
+}
 
-@media (max-width: 899px) {
+@container (max-width: 366px) {
+  .panel-actions .button span {
+    display: none;
+  }
+}
+
+/* Small screens: the examples become a drawer. See MOBILE_QUERY. */
+@media (max-width: 959px) {
   .menu-button,
   .sidebar-close {
     display: inline-flex;
   }
 
   .topbar {
-    gap: 8px;
+    gap: 4px;
     padding-left: max(8px, env(safe-area-inset-left, 0px));
   }
 
@@ -958,7 +972,7 @@ input[type='number'].input::-webkit-outer-spin-button {
     bottom: 0;
     left: 0;
     width: min(320px, 85vw);
-    padding-top: env(safe-area-inset-top, 0px);
+    padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
     padding-left: env(safe-area-inset-left, 0px);
     box-shadow: var(--shadow-lg);
     transform: translateX(-105%);
@@ -992,9 +1006,244 @@ input[type='number'].input::-webkit-outer-spin-button {
     display: none;
   }
 
-  .settings {
-    gap: 10px 16px;
-    padding: 10px 12px;
+  .icon-button,
+  .sidebar-item,
+  .search input {
+    height: 44px;
+  }
+
+  .icon-button {
+    width: 44px;
+  }
+
+  .search input {
+    font-size: 16px;
+  }
+
+  .topnav .button-primary {
+    position: relative;
+  }
+
+  .topnav .button-primary::after,
+  .segmented button::after {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
+
+  .app :is(button, .button, .icon-button) {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .app :is(button, .button, .icon-button):active {
+    opacity: 0.7;
+  }
+}
+
+/* The preview stays in place while Code and Settings share the remaining space. */
+.mobile-workspace {
+  display: grid;
+  grid-template-areas:
+    'renderer renderer'
+    'stage stage'
+    'views status'
+    'pane pane';
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto min(54vw, 36dvh) auto minmax(0, 1fr);
+  min-width: 0;
+  -webkit-text-size-adjust: 100%;
+}
+
+.mobile-workspace .preview-panel {
+  display: contents;
+}
+
+.mobile-workspace .preview-panel .panel-head {
+  grid-area: renderer;
+  padding: 0 4px 0 10px;
+  gap: 0;
+  height: 52px;
+}
+
+.mobile-workspace .segmented button {
+  position: relative;
+  height: 32px;
+  min-width: 44px;
+  padding: 0 8px;
+}
+
+@container (max-width: 286px) {
+  .mobile-workspace .segmented button {
+    padding: 0 4px;
+    min-width: 42px;
+  }
+}
+
+.mobile-workspace .button-ghost {
+  min-width: 44px;
+  height: 44px;
+}
+
+.mobile-workspace .stage {
+  grid-area: stage;
+  padding: 12px 16px;
+}
+
+.mobile-workspace .statusbar,
+.view-switch {
+  height: 52px;
+  border-block: 1px solid var(--hairline);
+  padding: 0 14px;
+}
+
+.mobile-workspace .statusbar {
+  grid-area: status;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0;
+  padding-left: 0;
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--body);
+}
+
+.mobile-workspace .statusbar span:last-child {
+  color: var(--ink);
+}
+
+.view-switch {
+  grid-area: views;
+  display: flex;
+  gap: 20px;
+}
+
+.view-switch button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--body);
+  font-weight: 500;
+}
+
+.view-switch button[aria-pressed='true'] {
+  color: var(--ink);
+  box-shadow: 0 2px var(--ink);
+}
+
+.mobile-workspace .editor-panel,
+.mobile-workspace .settings {
+  grid-area: pane;
+  min-height: 0;
+}
+
+[data-view='code'] .settings,
+[data-view='settings'] .editor-panel {
+  display: none;
+}
+
+.mobile-workspace .editor-panel .panel-head {
+  height: 44px;
+  background: var(--canvas-soft);
+}
+
+.mobile-workspace .code-editor {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.mobile-workspace .settings {
+  container-type: inline-size;
+  flex-flow: column nowrap;
+  align-items: stretch;
+  overflow-y: auto;
+  gap: 0;
+  border-top: none;
+  padding: 0 16px;
+}
+
+.mobile-workspace .field,
+.mobile-workspace .switch {
+  min-height: 60px;
+  justify-content: space-between;
+  border-bottom: var(--border);
+}
+
+.mobile-workspace .field > label {
+  font: inherit;
+  color: var(--body);
+}
+
+.mobile-workspace .switch {
+  flex-direction: row-reverse;
+}
+
+.mobile-workspace .settings .input {
+  height: 44px;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.mobile-workspace .size-inputs {
+  min-width: 0;
+}
+
+.mobile-workspace .size-inputs > input {
+  flex-shrink: 0;
+}
+
+.mobile-workspace .size-inputs select {
+  width: 112px;
+}
+
+@media (min-width: 560px) and (orientation: landscape) {
+  .mobile-workspace {
+    grid-template-areas:
+      'renderer views'
+      'stage pane'
+      'status pane';
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .mobile-workspace .statusbar {
+    height: 36px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 14px;
+  }
+
+  .mobile-workspace .editor-panel,
+  .mobile-workspace .settings,
+  .view-switch {
+    border-left: var(--border);
+  }
+
+  .view-switch {
+    border-top: none;
+  }
+}
+
+@container (max-width: 320px) {
+  .mobile-workspace .field:first-child {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 12px 0;
+    flex-shrink: 0;
+  }
+
+  .mobile-workspace .size-inputs {
+    width: 100%;
+    gap: 4px;
+  }
+
+  .mobile-workspace .size-inputs select {
+    flex: 1;
   }
 }
 
@@ -1012,17 +1261,21 @@ input[type='number'].input::-webkit-outer-spin-button {
   .topnav .button-primary {
     margin-left: 0;
   }
+}
 
-  .panel-description {
+@media (max-width: 599px), (max-height: 500px) {
+  .mobile-workspace .panel-description {
     display: none;
   }
+}
 
-  .size-inputs select {
-    width: 92px;
+/* Leave space for the editor when the on-screen keyboard shrinks the viewport. */
+@media (max-width: 559px) and (max-height: 480px) {
+  .app:has(.mobile-workspace :is(textarea, input):focus) .topbar {
+    display: none;
   }
-
-  #emoji {
-    width: 140px;
+  .mobile-workspace {
+    grid-template-rows: auto min(25dvh, 100px) auto minmax(0, 1fr);
   }
 }
 

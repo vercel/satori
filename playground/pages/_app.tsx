@@ -23,7 +23,7 @@ export default function App({ Component, pageProps }: AppProps) {
         <title>Satori Playground</title>
         <meta
           name='viewport'
-          content='width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no'
+          content='width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content'
         />
         <meta
           name='theme-color'
