@@ -77,8 +77,42 @@ export function buildLinearGradient(
   )
 
   const gradientId = `satori_bi${id}`
-  const patternId = `satori_pattern_${id}`
+  const gradientDef = buildXMLString(
+    'linearGradient',
+    {
+      id: gradientId,
+      ...xys,
+      spreadMethod: repeating ? 'repeat' : 'pad',
+    },
+    stops
+      .map((stop) =>
+        buildXMLString('stop', {
+          offset: (stop.offset ?? 0) * 100 + '%',
+          'stop-color': stop.color,
+        })
+      )
+      .join('')
+  )
 
+  // Avoid rasterizing a viewport-sized pattern when a single gradient
+  // fills the box. Keep the pattern for transforms and intermediate stops:
+  // sampling a tile and painting directly can differ at sharp transitions.
+  if (
+    from === 'background' &&
+    !repeating &&
+    stops.length === 2 &&
+    !inheritableStyle.transform &&
+    width === inheritableStyle._viewportWidth &&
+    height === inheritableStyle._viewportHeight &&
+    imageWidth === width &&
+    imageHeight === height &&
+    offsets[0] === 0 &&
+    offsets[1] === 0
+  ) {
+    return [gradientId, gradientDef]
+  }
+
+  const patternId = `satori_pattern_${id}`
   const defs = buildXMLString(
     'pattern',
     {
@@ -89,22 +123,7 @@ export function buildLinearGradient(
       height: tiles[1] / height,
       patternUnits: 'objectBoundingBox',
     },
-    buildXMLString(
-      'linearGradient',
-      {
-        id: gradientId,
-        ...xys,
-        spreadMethod: repeating ? 'repeat' : 'pad',
-      },
-      stops
-        .map((stop) =>
-          buildXMLString('stop', {
-            offset: (stop.offset ?? 0) * 100 + '%',
-            'stop-color': stop.color,
-          })
-        )
-        .join('')
-    ) +
+    gradientDef +
       buildXMLString('rect', {
         x: 0,
         y: 0,
