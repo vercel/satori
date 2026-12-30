@@ -4,6 +4,15 @@ import * as twrnc from 'twrnc/create'
 
 type TwPlugin = TwConfig['plugins'][number]
 
+const defaultObjectFit: TwPlugin = {
+  handler: ({ addUtilities }) => {
+    addUtilities({
+      'object-cover': { objectFit: 'cover' },
+      'object-contain': { objectFit: 'contain' },
+    })
+  },
+}
+
 const defaultShadows: TwPlugin = {
   handler: ({ addUtilities }) => {
     const presets = {
@@ -41,7 +50,7 @@ function createTw(config?: TwConfig) {
   return twrnc.create(
     {
       ...config,
-      plugins: [...(config?.plugins ?? []), defaultShadows],
+      plugins: [defaultObjectFit, ...(config?.plugins ?? []), defaultShadows],
     },
     'web'
   )
