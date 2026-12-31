@@ -1,7 +1,7 @@
 import { readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const esbuildPath = require.resolve('esbuild', {
@@ -41,11 +41,11 @@ const outfile = new URL('../.tmp/browser-build.js', import.meta.url)
 
 try {
   await build({
-    entryPoints: [new URL('../dist/index.js', import.meta.url).pathname],
+    entryPoints: [fileURLToPath(new URL('../dist/index.js', import.meta.url))],
     bundle: true,
     platform: 'browser',
     format: 'esm',
-    outfile: outfile.pathname,
+    outfile: fileURLToPath(outfile),
   })
 
   // Browsers do not define `Buffer`. Import the browser bundle without it and
