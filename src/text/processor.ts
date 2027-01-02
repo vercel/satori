@@ -165,6 +165,67 @@ const mapCharacters = (content: string, map: (char: string) => string) =>
   Array.from(content, map).join('')
 
 /**
+ * How much of the text before a run `capitalize` looks at. Whether a word
+ * spans the boundary between runs only depends on the characters next to
+ * it: at most a mid-letter or mid-number character and the character
+ * before it, ignoring combining marks and format characters in between.
+ * Keeping a bounded context, rather than all the preceding text, keeps
+ * a paragraph of many inline elements from being rescanned for each run.
+ */
+const PRECEDING_CONTEXT_LENGTH = 16
+
+/** Characters that word segmentation ignores next to a boundary. */
+const IGNORABLE = /[\p{M}\p{Cf}\p{Emoji_Modifier}]/u
+
+/**
+ * Unicode whitespace, which separates words for `capitalize` even where
+ * word segmentation does not break, as with a narrow no-break space
+ * between letters.
+ */
+const WHITE_SPACE = /\p{White_Space}/gu
+
+/**
+ * The context before the next run, given the context before `text` and
+ * the text of a run. Only the tail after the last whitespace can hold
+ * the start of a word that the next run continues.
+ */
+export function updatePrecedingContext(context: string, text: string): string {
+  let tailStart = 0
+  for (const match of text.matchAll(WHITE_SPACE)) {
+    tailStart = match.index + match[0].length
+  }
+  const tail = tailStart ? text.slice(tailStart) : context + text
+  if (tail.length <= PRECEDING_CONTEXT_LENGTH) return tail
+
+  let start = tail.length - PRECEDING_CONTEXT_LENGTH
+  // Don't split a surrogate pair.
+  const first = tail.charCodeAt(start)
+  if (first >= 0xdc00 && first <= 0xdfff) start++
+  const suffix = tail.slice(start)
+
+  // If the suffix holds fewer than two characters that segmentation
+  // looks at, e.g. it is all combining marks after `don'`, keep the
+  // characters before it that a boundary decision needs as well.
+  let significant = 0
+  for (const char of suffix) {
+    if (!IGNORABLE.test(char)) significant++
+  }
+  let prefix = ''
+  for (let i = start; significant < 2 && i > 0; ) {
+    let charStart = i - 1
+    const code = tail.charCodeAt(charStart)
+    if (code >= 0xdc00 && code <= 0xdfff && charStart > 0) charStart--
+    const char = tail.slice(charStart, i)
+    if (!IGNORABLE.test(char)) {
+      prefix = char + prefix
+      significant++
+    }
+    i = charStart
+  }
+  return prefix + suffix
+}
+
+/**
  * Transforms the case of the text, then puts it in full-width forms, then
  * makes small kana full-size, by the keywords of `textTransform`.
  *
@@ -173,7 +234,8 @@ const mapCharacters = (content: string, map: (char: string) => string) =>
 export function processTextTransform(
   content: string,
   textTransform: string,
-  locale?: Locale
+  locale?: Locale,
+  precedingContext = ''
 ): string {
   const keywords = new Set(
     typeof textTransform === 'string' ? textTransform.split(/\s+/) : []
@@ -183,9 +245,28 @@ export function processTextTransform(
   } else if (keywords.has('lowercase')) {
     content = content.toLocaleLowerCase(locale)
   } else if (keywords.has('capitalize')) {
+    // A word can be split across inline elements, e.g. `hel` and `lo` in
+    // adjacent spans. Only the first run holds the start of the word, so
+    // the first word of a run that continues the preceding text is left
+    // as it is. The bounded context before the run, and the start of the
+    // run, are enough to tell whether a word spans the boundary.
+    let continuesWord = false
+    if (precedingContext) {
+      let offset = 0
+      const boundary = precedingContext.length
+      const start = content.slice(0, PRECEDING_CONTEXT_LENGTH)
+      for (const word of segment(precedingContext + start, 'word', locale)) {
+        if (offset < boundary && boundary < offset + word.length) {
+          continuesWord = true
+          break
+        }
+        offset += word.length
+      }
+    }
     content = segment(content, 'word', locale)
       // For each word...
-      .map((word) => {
+      .map((word, wordIndex) => {
+        if (wordIndex === 0 && continuesWord) return word
         // ...split into graphemes...
         return segment(word, 'grapheme', locale)
           .map((grapheme, index) => {
