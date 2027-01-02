@@ -232,11 +232,15 @@ describe('List', () => {
 
   it('should format counters', () => {
     expect(getMarkerText(3, 'decimal')).toBe('3. ')
-    expect(getMarkerText(-3, 'decimal-leading-zero')).toBe('-03. ')
+    expect(getMarkerText(3, 'decimal-leading-zero')).toBe('03. ')
+    expect(getMarkerText(-3, 'decimal-leading-zero')).toBe('-3. ')
+    expect(getMarkerText(-10, 'decimal-leading-zero')).toBe('-10. ')
     expect(getMarkerText(1994, 'upper-roman')).toBe('MCMXCIV. ')
     expect(getMarkerText(28, 'lower-alpha')).toBe('ab. ')
     expect(getMarkerText(15, 'hebrew')).toBe('טו. ')
     expect(getMarkerText(12, 'cjk-decimal')).toBe('一二、')
+    expect(getMarkerText(0, 'cjk-decimal')).toBe('〇、')
+    expect(getMarkerText(-1, 'cjk-decimal')).toBe('-1、')
     expect(getMarkerText(2, 'disc')).toBe('• ')
     expect(getMarkerText(2, '"→ "')).toBe('→ ')
     // Out of range values and unknown styles are `decimal`.
