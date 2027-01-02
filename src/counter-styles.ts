@@ -68,7 +68,10 @@ const COUNTER_STYLES: Record<string, CounterStyle> = {
   bengali: numeric('০১২৩৪৫৬৭৮৯'),
   cambodian: numeric('០១២៣៤៥៦៧៨៩'),
   khmer: numeric('០១២៣៤៥៦៧៨៩'),
-  'cjk-decimal': numeric('〇一二三四五六七八九', CJK_SUFFIX),
+  'cjk-decimal': {
+    ...numeric('〇一二三四五六七八九', CJK_SUFFIX),
+    range: [0, Infinity],
+  },
   devanagari: numeric('०१२३४५६७८९'),
   gujarati: numeric('૦૧૨૩૪૫૬૭૮૯'),
   gurmukhi: numeric('੦੧੨੩੪੫੬੭੮੯'),
@@ -209,7 +212,8 @@ export function formatCounter(value: number, counterStyle: string) {
     style.system === 'numeric' ||
     symbols === COUNTER_STYLES.decimal.symbols
   ) {
-    const length = Array.from(text).length
+    // A negative sign counts towards the minimum length of the counter.
+    const length = Array.from(text).length + (value < 0 ? 1 : 0)
     if (length < pad) text = symbols[0].repeat(pad - length) + text
     if (value < 0) text = '-' + text
   }
