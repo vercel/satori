@@ -48,6 +48,7 @@ interface PreviewPanelProps {
   renderType: RenderType
   onSettings: (settings: Partial<Settings>) => void
   onRenderType: (type: RenderType) => void
+  viewSwitch?: React.ReactNode
   live?: { element?: React.ComponentType; error?: string }
 }
 
@@ -56,6 +57,7 @@ function PreviewPanel({
   renderType,
   onSettings,
   onRenderType,
+  viewSwitch,
   live,
 }: PreviewPanelProps) {
   const { width, height, debug, embedFont, emojiType } = settings
@@ -75,18 +77,12 @@ function PreviewPanel({
   useEffect(() => {
     const stage = stageRef.current
     if (!stage) return
-    const update = () => {
-      const padding = 48
+    // The content box excludes the responsive padding around the image.
+    const observer = new ResizeObserver(([{ contentRect }]) => {
       setScale(
-        Math.min(
-          1,
-          (stage.clientWidth - padding) / width,
-          (stage.clientHeight - padding) / height
-        )
+        Math.min(1, contentRect.width / width, contentRect.height / height)
       )
-    }
-    update()
-    const observer = new ResizeObserver(update)
+    })
     observer.observe(stage)
     return () => observer.disconnect()
   }, [width, height])
@@ -191,12 +187,14 @@ function PreviewPanel({
         <div className='panel-actions'>
           <a
             className='button button-ghost'
+            aria-label='Download'
+            title='Download'
             href={exportURL || undefined}
             download={exportURL ? `image.${extension}` : undefined}
             aria-disabled={!exportURL}
           >
             <DownloadIcon />
-            Download
+            <span>Download</span>
           </a>
           <button
             type='button'
@@ -258,7 +256,7 @@ function PreviewPanel({
       <footer className='statusbar'>
         <span>
           {renderType === 'html'
-            ? 'Rendered by the browser'
+            ? 'HTML · Browser'
             : `${renderType.toUpperCase()} · ${time.toFixed(1)} ms`}
         </span>
         <span>
@@ -267,6 +265,7 @@ function PreviewPanel({
         </span>
       </footer>
 
+      {viewSwitch}
       <div className='settings'>
         <div className='field'>
           <label htmlFor='width'>Size</label>
@@ -275,6 +274,7 @@ function PreviewPanel({
               id='width'
               className='input'
               type='number'
+              inputMode='numeric'
               min={MIN_SIZE}
               max={MAX_SIZE}
               value={width}
@@ -286,6 +286,7 @@ function PreviewPanel({
               id='height'
               className='input'
               type='number'
+              inputMode='numeric'
               min={MIN_SIZE}
               max={MAX_SIZE}
               value={height}

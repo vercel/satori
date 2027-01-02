@@ -65,6 +65,20 @@ export const DownloadIcon = (props: IconProps) => (
   </Icon>
 )
 
+export const CodeIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d='M4 5 1 8l3 3m8-6 3 3-3 3M9.5 2.5l-3 11' />
+  </Icon>
+)
+
+export const SettingsIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d='M1.5 5h2m4 0h7m-13 6h7m4 0h2' />
+    <circle cx='5.5' cy='5' r='2' />
+    <circle cx='10.5' cy='11' r='2' />
+  </Icon>
+)
+
 export const MenuIcon = (props: IconProps) => (
   <Icon {...props}>
     <path d='M2.75 4.75h10.5M2.75 8h10.5M2.75 11.25h10.5' />
