@@ -745,4 +745,88 @@ describe('SVG', () => {
       })
     ).toBe(await render({ strokeDasharray: '20 10', strokeDashoffset: 10 }))
   })
+
+  describe('plain inline SVGs', () => {
+    const render = (svg: JSX.Element) =>
+      satori(<div style={{ display: 'flex' }}>{svg}</div>, {
+        width: 100,
+        height: 100,
+        fonts,
+      })
+    const path = <path d='M5 12.5l4.5 4.5L19 7.5' stroke='red' fill='none' />
+
+    it('should be nested instead of embedded as an image', async () => {
+      const svg = await render(
+        <svg width='50' height='50' viewBox='0 0 24 24'>
+          {path}
+        </svg>
+      )
+      expect(svg).not.toContain('<image')
+      expect(svg).toContain(
+        '<svg x="0" y="0" width="50" height="50" preserveAspectRatio="xMidYMid meet" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="red" fill="none"/></svg>'
+      )
+    })
+
+    it('should look the same as an image', async () => {
+      const [nested, image] = await Promise.all([
+        render(
+          <svg width='90' height='90' viewBox='-4 -4 24 24' fill='teal'>
+            <circle cx='20' cy='8' r='9' />
+            <g transform='rotate(20 8 8)'>{path}</g>
+          </svg>
+        ),
+        // The id keeps it an image.
+        render(
+          <svg width='90' height='90' viewBox='-4 -4 24 24' fill='teal'>
+            <circle cx='20' cy='8' r='9' />
+            <g id='image' transform='rotate(20 8 8)'>
+              {path}
+            </g>
+          </svg>
+        ),
+      ])
+      expect(nested).not.toContain('<image')
+      expect(image).toContain('<image')
+      expect((await toImage(nested)).equals(await toImage(image))).toBe(true)
+    })
+
+    it('should stay an image if it could look different', async () => {
+      for (const svg of [
+        <svg key='id' width='50' height='50' viewBox='0 0 24 24'>
+          <defs>
+            <linearGradient id='a'>
+              <stop offset='0' stopColor='red' />
+            </linearGradient>
+          </defs>
+          <path d='M0 0h24v24z' fill='url(#a)' />
+        </svg>,
+        <svg key='viewBox' width='50' height='50'>
+          {path}
+        </svg>,
+        <svg key='ratio' width='90' height='50' viewBox='0 0 24 24'>
+          {path}
+        </svg>,
+        <svg
+          key='opacity'
+          width='50'
+          height='50'
+          viewBox='0 0 24 24'
+          opacity='0.5'
+        >
+          {path}
+        </svg>,
+        <svg
+          key='transform'
+          width='50'
+          height='50'
+          viewBox='0 0 24 24'
+          style={{ transform: 'rotate(10deg)' }}
+        >
+          {path}
+        </svg>,
+      ]) {
+        expect(await render(svg)).toContain('<image')
+      }
+    })
+  })
 })

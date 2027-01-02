@@ -565,3 +565,41 @@ export async function SVGNodeToImage(
     encodeURIComponent
   )}`
 }
+
+/** Elements that only draw, so they look the same outside of an image. */
+const PLAIN_SVG =
+  /^<svg [^<>]*>(?:<\/?(?:g|path|circle|ellipse|line|polygon|polyline|rect)(?=[\s/>])[^<>]*>)*<\/svg>$/
+// References, and attributes that depend on the document or its styles.
+const SVG_DOCUMENT_ATTRIBUTES = /\s(?:id|class|style|overflow|opacity)=|url\(/
+
+/**
+ * Turns the data URL of `SVGNodeToImage()` into a nested `<svg>` in the given
+ * box, if its content is only plain shapes. It looks the same as an `<image>`,
+ * but resvg draws each SVG image on layers of the size of the whole canvas,
+ * which takes longer than the rest of a typical image.
+ */
+export function inlineSVGImage(
+  src: string,
+  box: {
+    x: number
+    y: number
+    width: number
+    height: number
+    preserveAspectRatio: string
+  }
+): string | undefined {
+  const svg = decodeURIComponent(src.slice(src.indexOf(',') + 1))
+  if (!PLAIN_SVG.test(svg) || SVG_DOCUMENT_ATTRIBUTES.test(svg)) return
+  const end = svg.indexOf('>')
+  const root = svg.slice(0, end)
+  // The viewBox has to fill the box: outside of it, renderers like librsvg clip
+  // an image but not a nested SVG.
+  const viewBox = parseViewBox(/\sviewBox="([^"]*)"/.exec(root)?.[1])
+  if (!viewBox) return
+  const ratio = (viewBox[2] * box.height) / (viewBox[3] * box.width)
+  if (!(Math.abs(ratio - 1) < 1e-6)) return
+  const attrs = root
+    .slice('<svg'.length)
+    .replace(/\s(?:x|y|width|height|preserveAspectRatio|xmlns)="[^"]*"/g, '')
+  return `${buildXMLString('svg', box).slice(0, -2)}${attrs}${svg.slice(end)}`
+}
