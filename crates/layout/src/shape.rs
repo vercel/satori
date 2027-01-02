@@ -1,7 +1,8 @@
 //! Text shaping with HarfRust. https://github.com/harfbuzz/harfrust
 
 use cssparser::{ParseError, Parser};
-use harfrust::{Buffer, Direction, Feature, Font, ShapeOptions, ShaperFont, Tag};
+use harfrust::font::glyph::outline::{DrawMemory, DrawOptions, SvgSink};
+use harfrust::{Buffer, Direction, Feature, Font, GlyphId, ShapeOptions, ShaperFont, Tag};
 use wasm_bindgen::prelude::*;
 
 /// The glyphs of shaped text, by glyph. Positions are in font units.
@@ -43,6 +44,30 @@ impl ShapingFont {
     pub fn new(data: Vec<u8>) -> Result<ShapingFont, JsError> {
         let font = Font::new(data, 0).ok_or_else(|| JsError::new("Invalid font data"))?;
         Ok(ShapingFont { font })
+    }
+
+    /// The instance of a variable font at `weight` on its `wght` axis, which
+    /// shares the font's data. Other axes have their defaults.
+    #[wasm_bindgen(js_name = withWeight)]
+    pub fn with_weight(&self, weight: f32) -> ShapingFont {
+        let font = self
+            .font
+            .instance_builder()
+            .variations([(Tag::new(b"wght"), weight)])
+            .build();
+        ShapingFont { font }
+    }
+
+    /// The unhinted outline of a glyph as SVG path data in font units, with
+    /// the variations of the instance, or `undefined` without one.
+    #[wasm_bindgen(js_name = glyphPath)]
+    pub fn glyph_path(&self, glyph_id: u32) -> Option<String> {
+        let glyph = self.font.outline_glyphs().get(GlyphId::new(glyph_id))?;
+        let mut sink = SvgSink::new();
+        glyph
+            .draw(&DrawOptions::new(), DrawMemory::Scratch, &mut sink)
+            .ok()?;
+        Some(sink.to_string())
     }
 
     /// Shapes `text` into glyphs, with the features of a
