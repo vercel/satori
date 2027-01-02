@@ -1,4 +1,5 @@
 import { it, describe, expect } from 'vitest'
+import { Resvg } from '@resvg/resvg-js'
 
 import { initFonts, toImage } from './utils.js'
 import satori from '../src/index.js'
@@ -136,6 +137,42 @@ describe('Shadow', () => {
       )
       expect(await toImage(svg, 100)).toMatchImageSnapshot()
     })
+
+    it.each([0, 10])(
+      'draws inset shadows inside the border with radius %i',
+      async (borderRadius) => {
+        const svg = await satori(
+          <div
+            style={{
+              width: 40,
+              height: 20,
+              margin: 4,
+              boxSizing: 'border-box',
+              background: 'white',
+              border: '4px solid red',
+              borderLeftWidth: 6,
+              borderRadius,
+              boxShadow: 'inset 0 0 0 2px blue, 0 0 0 2px lime',
+            }}
+          />,
+          { width: 48, height: 28, fonts }
+        )
+        const pixels = new Resvg(svg).render().pixels
+        const color = (x: number, y: number) => {
+          const start = (y * 48 + x) * 4
+          return [...pixels.slice(start, start + 4)]
+        }
+        const red = [255, 0, 0, 255]
+        const blue = [0, 0, 255, 255]
+        expect(color(3, 14)).toEqual([0, 255, 0, 255])
+        expect(color(4, 14)).toEqual(red)
+        expect(color(10, 14)).toEqual(blue)
+        expect(color(12, 14)).toEqual([255, 255, 255, 255])
+        expect(color(24, 8)).toEqual(blue)
+        // The top-left corner of the padding box is outside a rounded shadow.
+        expect(color(10, 9)).toEqual(borderRadius ? red : blue)
+      }
+    )
 
     it('should be affected by container opacity', async () => {
       const svg = await satori(

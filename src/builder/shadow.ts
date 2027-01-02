@@ -113,29 +113,32 @@ export function buildDropShadow(
   )
 }
 
+interface ShadowBox {
+  width: number
+  height: number
+  shape: string
+}
+
 export function boxShadow(
-  {
-    width,
-    height,
-    shape,
-    id,
-  }: {
-    width: number
-    height: number
-    shape: string
-    id: string
-  },
-  style: Record<string, any>
+  id: string,
+  style: Record<string, any>,
+  getBox: (inset: boolean) => ShadowBox
 ) {
   if (!style.boxShadow) return null
 
   let shadow = ''
   let innerShadow = ''
+  let borderBox: ShadowBox | undefined
+  let paddingBox: ShadowBox | undefined
 
   for (let i = style.boxShadow.length - 1; i >= 0; i--) {
     let s = ''
 
     const shadowStyle = style.boxShadow[i]
+    const { width, height, shape } = shadowStyle.inset
+      ? (paddingBox ??= getBox(true))
+      : (borderBox ??= getBox(false))
+    if (width <= 0 || height <= 0) continue
 
     if (shadowStyle.spreadRadius && shadowStyle.inset) {
       shadowStyle.spreadRadius = -shadowStyle.spreadRadius

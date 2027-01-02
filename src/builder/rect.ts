@@ -624,28 +624,39 @@ export default async function rect(
     )
   }
 
-  // box-shadow.
-  const shadow = boxShadow(
-    {
-      width,
-      height,
-      id,
-      shape: buildXMLString(type, {
-        x: left,
-        y: top,
-        width,
-        height,
+  // An inset shadow starts at the padding edge. Resolve percentage radii
+  // against the border box before subtracting each side's border width.
+  const shadow = boxShadow(id, style, (inset) => {
+    const box = { left, top, width, height }
+    const inner = inset && borderClip
+    const area = inner ? getBoxArea(box, style) : box
+    const outline =
+      inner && path
+        ? radius(box, style, undefined, false, [
+            Number(style.borderTopWidth) || 0,
+            Number(style.borderRightWidth) || 0,
+            Number(style.borderBottomWidth) || 0,
+            Number(style.borderLeftWidth) || 0,
+          ])
+        : path
+    return {
+      width: area.width,
+      height: area.height,
+      shape: buildXMLString(outline ? 'path' : 'rect', {
+        x: area.left,
+        y: area.top,
+        width: area.width,
+        height: area.height,
         fill: '#fff',
         stroke: '#fff',
         'stroke-width': 0,
-        d: path ? path : undefined,
+        d: outline || undefined,
         transform: matrix ? matrix : undefined,
         'clip-path': currentClipPath,
         mask: maskId,
       }),
-    },
-    style
-  )
+    }
+  })
 
   // `--satori-long-shadow` cast by the box, where the element sets it.
   let longShadow = ''
