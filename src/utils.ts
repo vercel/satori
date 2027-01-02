@@ -234,6 +234,25 @@ export const wordSeparators = [
   0x0020, 0x00a0, 0x1361, 0x10100, 0x10101, 0x1039, 0x1091, 0xa,
 ].map((point) => String.fromCodePoint(point))
 
+// Characters that allow inter-character justification opportunities per CSS Text
+// (CJK ideographs, Hiragana, Katakana, Bopomofo, and CJK fullwidth punctuation).
+const CJK_JUSTIFY_END_RE =
+  /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Bopo}\u3000-\u303F\uFF01-\uFF60]$/u
+const CJK_JUSTIFY_START_RE =
+  /^[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Bopo}\u3000-\u303F\uFF01-\uFF60]/u
+
+export function canJustifyBetween(prev: string, next: string): boolean {
+  if (
+    wordSeparators.some(
+      (separator) => prev.endsWith(separator) || next.startsWith(separator)
+    )
+  ) {
+    return true
+  }
+  if (!prev || !next) return false
+  return CJK_JUSTIFY_END_RE.test(prev) || CJK_JUSTIFY_START_RE.test(next)
+}
+
 const segmenters = new Map<string, Intl.Segmenter>()
 
 function getSegmenter(granularity: 'word' | 'grapheme', locale?: string) {

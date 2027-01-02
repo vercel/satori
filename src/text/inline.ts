@@ -19,6 +19,7 @@ import type { Locale } from '../language.js'
 import { LayoutNode, type FloatExclusion } from '../layout-engine/index.js'
 import {
   buildXMLString,
+  canJustifyBetween,
   lengthToNumber,
   roundUpToLayout,
   pickBalancedLimit,
@@ -1085,6 +1086,7 @@ export class Paragraph {
       maxWidth = Math.max(maxWidth, current.left + lineWidth + lineIndent)
       let x = current.left + lineIndent
       let gap = 0
+      let justifyAfter: boolean[] | undefined
       if (Number.isFinite(width)) {
         const remaining = current.available - lineWidth
         if (textAlign === 'right') {
@@ -1097,7 +1099,18 @@ export class Paragraph {
           !lines[index + 1].words[0]?.forceBreak &&
           current.words.length > 1
         ) {
-          gap = remaining / (current.words.length - 1)
+          // Only justify at word separators or CJK boundaries so words split
+          // at hyphens or slashes stay joined on the same line.
+          justifyAfter = current.words.map(
+            (word, wordIndex) =>
+              wordIndex < current.words.length - 1 &&
+              canJustifyBetween(
+                lastWordText(word),
+                firstWordText(current.words[wordIndex + 1])
+              )
+          )
+          const gaps = justifyAfter.filter(Boolean).length
+          if (gaps > 0) gap = remaining / gaps
         }
         if (this.env.embedFont) x = Math.round(x)
       }
@@ -1106,7 +1119,7 @@ export class Paragraph {
           segment.x = x
           x += segment.width
         }
-        if (wordIndex < current.words.length - 1) x += gap
+        if (justifyAfter?.[wordIndex]) x += gap
       })
     })
 
@@ -1715,6 +1728,26 @@ function verticalShift(style: SerializedStyle, parentStyle: SerializedStyle) {
     return toNumber(align, style, lineHeight)
   }
   return 0
+}
+
+/** Trailing text of a word, or empty if it ends with an atomic inline. */
+function lastWordText(word: Word): string {
+  for (let i = word.segments.length - 1; i >= 0; i--) {
+    const { item, text } = word.segments[i]
+    if (item.kind === 'text' && text) return text
+    if (item.kind === 'atomic') return ''
+  }
+  return ''
+}
+
+/** Leading text of a word, or empty if it starts with an atomic inline. */
+function firstWordText(word: Word): string {
+  for (let i = 0; i < word.segments.length; i++) {
+    const { item, text } = word.segments[i]
+    if (item.kind === 'text' && text) return text
+    if (item.kind === 'atomic') return ''
+  }
+  return ''
 }
 
 /** Splits a word into its graphemes, keeping the inline box boundaries. */
